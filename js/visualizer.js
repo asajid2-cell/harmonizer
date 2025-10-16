@@ -1,84 +1,12 @@
-<html>
-<head>
-<script src="js/raphael-min.js" type="text/javascript" charset="utf-8"></script>
-<link href="bootstrap/css/bootstrap.min.css" rel="stylesheet" media="screen">
-<link rel="stylesheet" href="styles.css" type="text/css" media="screen">
-<script src="http://ajax.googleapis.com/ajax/libs/jquery/1.8.3/jquery.min.js"></script>
-<script src="//ajax.googleapis.com/ajax/libs/jqueryui/1.9.1/jquery-ui.min.js"></script>
-<script src="js/underscore-min.js" type="text/javascript" charset="utf-8"></script>
-<script type="text/javascript" src="jremix.js"></script> 
-<title> The Autocanonizer</title>
-</head>
-
-<body>
-<div id="wrap" class="navbar navbar-inverse">
-  <div class="navbar-inner">
-    <div class="container">
-      <a class="btn btn-navbar" data-toggle="collapse" data-target=".nav-collapse">
-        <span class="icon-bar"></span>
-        <span class="icon-bar"></span>
-        <span class="icon-bar"></span>
-      </a>
-      <a id='show-search' class="brand">The Autocanonizer</a>
-      <div class="nav-collapse collapse">
-        <ul class="nav">
-          <li class="active"><a id='show-main'  href="index.html">Main</a></li>
-          <li><a id='show-loader' href="loader.html">Pick a song</a></li>
-          <li><a id='show-about' href="http://musicmachinery.com/2014/03/13/the-autocanonizer/">About</a></li>
-        </ul>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div id='info-div'>
-<span id='info'> </span> 
-<span id='tweet-span'> 
-    <a href="https://twitter.com/share" id='tweet' class="twitter-share-button" data-lang="en" data-count='none'>Tweet</a>
-    <script>!function(d,s,id){var
-    js,fjs=d.getElementsByTagName(s)[0];if(!d.getElementById(id)){js=d.createElement(s);js.id=id;js.src="https://platform.twitter.com/widgets.js";fjs.parentNode.insertBefore(js,fjs);}}(document,"script","twitter-wjs");</script>
-</span>
-</div>
-
-<div id='error'> </div> 
-<div id="hero">
-    <div id="stats">
-        <button class="btn btn-small" id='play'>Play</button>
-        <span id="numbers"> 
-            <span class='nval' id='mtime'> 00:00:00 </span> 
-        </span>
-    </div>
-    <div id='tiles'></div>
-</div>
-
-</body>
-<script src="bootstrap/js/bootstrap.min.js"></script>
-<script type="text/javascript">
-
-  var _gaq = _gaq || [];
-  _gaq.push(['_setAccount', 'UA-3675615-27']);
-  _gaq.push(['_trackPageview']);
-
-  (function() {
-    var ga = document.createElement('script'); ga.type =
-'text/javascript'; ga.async = true;
-    ga.src = ('https:' == document.location.protocol ? 'https://ssl' :
-'http://www') + '.google-analytics.com/ga.js';
-    var s = document.getElementsByTagName('script')[0];
-s.parentNode.insertBefore(ga, s);
-  })();
-
-</script>
-
-<script type="text/javascript">
-"use strict";
+﻿"use strict";
 var remixer = null;
 var driver = null;
+var mode = "canon";
 var curTrack = null;
 var masterQs = null;
 var masterGain = .55;
-var masterColor = "#4F8FFF";
-var otherColor = "#10DF00";
+var masterColor = "#E8B4B8";
+var otherColor = "#F9F6F2";
 var trackDuration;
 var masterCursor = null;
 var otherCursor = null;
@@ -90,6 +18,12 @@ var TH = 450;
 var CH = (TH - H) - 10;
 var cmin = [100,100,100];
 var cmax = [-100,-100,-100];
+var rootStyle = document.documentElement.style;
+var baseNoteStrength = 0;
+var notePulseTimer = null;
+var tiles = [];
+var isTrackReady = false;
+var DEFAULT_TRACK_ID = "TRQWWGY13B03FB1D48";
 
 // From Crockford, Douglas (2008-12-17). JavaScript: The Good Parts (Kindle Locations 734-736). Yahoo Press.
 
@@ -103,6 +37,7 @@ if (typeof Object.create !== 'function') {
 
 function info(s) {
     $("#info").text(s);
+    $("#status-panel").text(s);
 }
 
 function error(s) {
@@ -189,8 +124,8 @@ var noSims = 0;
 var yesSims = 0
 
 function calculateNearestNeighborsForQuantum(list, q1) {
-    var simBeat = null;
-    var simDistance = 10000000;
+    var neighbors = [];
+    var maxNeighbors = 8;
 
     for (var i = 0; i < list.length; i++) {
         var q2 = list[i];
@@ -205,20 +140,31 @@ function calculateNearestNeighborsForQuantum(list, q1) {
             if (j < q2.overlappingSegments.length) {
                 var seg2 = q2.overlappingSegments[j];
                 distance = get_seg_distances(seg1, seg2);
-            } 
+            }
             sum += distance;
         }
         var pdistance = q1.indexInParent == q2.indexInParent ? 0 : 100;
         var totalDistance = sum / q1.overlappingSegments.length + pdistance;
-        if (totalDistance < simDistance && totalDistance > 0) {
-            simDistance = totalDistance;
-            simBeat = q2;
+        if (totalDistance > 0) {
+            neighbors.push({ beat: q2, distance: totalDistance });
         }
     }
-    q1.sim = simBeat;
-    q1.simDistance = simDistance;
-}
 
+    neighbors.sort(function(a, b) {
+        return a.distance - b.distance;
+    });
+    if (neighbors.length > maxNeighbors) {
+        neighbors = neighbors.slice(0, maxNeighbors);
+    }
+    q1.neighbors = neighbors;
+    if (neighbors.length > 0) {
+        q1.sim = neighbors[0].beat;
+        q1.simDistance = neighbors[0].distance;
+    } else {
+        q1.sim = null;
+        q1.simDistance = 10000000;
+    }
+}
 
 function seg_distance(seg1, seg2, field) {
     return euclidean_distance(seg1[field], seg2[field]);
@@ -269,18 +215,23 @@ function foldBySection(qlist) {
     for (var section = 0; section < nSections; section++) {
         var counter = {};
         _.each(qlist, function(q) {
-            if (q.section == section) {
+            if (q.section == section && q.sim) {
                 var delta = q.which - q.sim.which;
-                if (! (delta in counter)) {
+                if (!(delta in counter)) {
                     counter[delta] = 0;
                 }
-                counter[delta] += 1
+                counter[delta] += 1;
             }
         });
         var bestDelta = findMax(counter);
 
         _.each(qlist, function(q) {
             if (q.section == section) {
+                if (bestDelta === null || q.sim == null) {
+                    q.other = q;
+                    q.otherGain = 0;
+                    return;
+                }
                 var next = q.which - bestDelta;
                 if (next >= 0 && next < qlist.length) {
                     q.other = qlist[next];
@@ -308,26 +259,40 @@ function foldBySection(qlist) {
 
 function allReady() {
     masterQs = curTrack.analysis.beats;
+    masterGain = (mode === "canon") ? 0.55 : 1.0;
     _.each(masterQs, function(q1) {
         q1.section = getSection(q1);
     });
-
-    // make the last beat last until the end of the song
 
     var lastBeat = masterQs[masterQs.length - 1];
     lastBeat.duration = trackDuration - lastBeat.start;
 
     _.each(masterQs, function(q1) {
-        calculateNearestNeighborsForQuantum(masterQs, q1); 
+        calculateNearestNeighborsForQuantum(masterQs, q1);
     });
 
-    foldBySection(masterQs);
+    if (mode === "canon") {
+        foldBySection(masterQs);
+    } else {
+        _.each(masterQs, function(q) {
+            q.other = q;
+            q.otherGain = 0;
+        });
+    }
     assignNormalizedVolumes(masterQs);
 
+    isTrackReady = true;
+    $("#play").prop("disabled", false).text("Play");
+    error("");
+    setPlayingClass(mode);
+    pulseNotes(baseNoteStrength);
+    $("#mode-pill").text(mode === "jukebox" ? "Eternal Jukebox" : "Autocanonizer");
+
     info("ready!");
-    info(getFullTitle());
+    info(mode === "jukebox" ? getFullTitle() + " - Eternal Jukebox" : getFullTitle() + " - Autocanonizer");
     createTiles(masterQs);
 }
+
 
 function gotTheAnalysis(profile) {
     var status = get_status(profile);
@@ -356,11 +321,20 @@ function gotTheAnalysis(profile) {
 
 
 function fetchAnalysis(trid) {
-    var url = 'http://static.echonest.com/infinite_jukebox_data/' + trid + '.json';
+    isTrackReady = false;
+    if (driver && driver.isRunning && driver.isRunning()) {
+        driver.stop();
+    }
+    $("#play").prop("disabled", true).text("Loading...");
+    var localUrl = 'data/' + trid + '.json';
+    var remoteUrl = 'http://static.echonest.com/infinite_jukebox_data/' + trid + '.json';
     info('Fetching the analysis');
-    $.getJSON(url, function(data) { gotTheAnalysis(data); } )
-        .error( function() { 
-            info("Sorry, can't find info for that track");
+    $.getJSON(localUrl, function(data) { gotTheAnalysis(data); })
+        .fail(function() {
+            $.getJSON(remoteUrl, function(data) { gotTheAnalysis(data); })
+                .fail(function() {
+                    info("Sorry, can't find info for that track");
+                });
         });
 }
 
@@ -378,15 +352,10 @@ function isSegment(q) {
 }
 
 
-function keydown(evt) {
-    console.log('keydown', evt.which);
-    if (evt.which == 32) {
-        if (driver.isRunning()) {
-            driver.stop();
-        } else {
-            driver.start();
-        }
+async function keydown(evt) {
+    if (evt.which === 32) {
         evt.preventDefault();
+        await togglePlayback();
     }
 }
 
@@ -405,9 +374,67 @@ function getAudioContext() {
 function setDisplayMode() {
 }
 
+function setPlayingClass(modeName) {
+    document.body.classList.remove("playing-canon", "playing-jukebox");
+    if (modeName === "canon") {
+        document.body.classList.add("playing-canon");
+        baseNoteStrength = 0.12;
+    } else if (modeName === "jukebox") {
+        document.body.classList.add("playing-jukebox");
+        baseNoteStrength = 0.18;
+    } else {
+        baseNoteStrength = 0;
+    }
+    rootStyle.setProperty("--note-strength", baseNoteStrength.toFixed(3));
+    var baseAlpha = 0.12 + 0.35 * baseNoteStrength;
+    rootStyle.setProperty("--note-alpha", baseAlpha.toFixed(3));
+}
+
+function pulseNotes(strength) {
+    var intensity = (typeof strength === "number") ? strength : baseNoteStrength;
+    if (isNaN(intensity)) {
+        intensity = baseNoteStrength;
+    }
+    intensity = Math.max(baseNoteStrength, Math.min(1, intensity));
+    rootStyle.setProperty("--note-strength", intensity.toFixed(3));
+    var alpha = 0.12 + 0.5 * intensity;
+    rootStyle.setProperty("--note-alpha", alpha.toFixed(3));
+    if (notePulseTimer) {
+        clearTimeout(notePulseTimer);
+    }
+    var decayDelay = mode === "jukebox" ? 180 : 280;
+    notePulseTimer = setTimeout(function() {
+        rootStyle.setProperty("--note-strength", baseNoteStrength.toFixed(3));
+        var baseAlpha = 0.12 + 0.35 * baseNoteStrength;
+        rootStyle.setProperty("--note-alpha", baseAlpha.toFixed(3));
+    }, decayDelay);
+}
+
+async function togglePlayback() {
+    if (!driver || !isTrackReady) {
+        return;
+    }
+    try {
+        if (remixer && typeof remixer.ensureContext === "function") {
+            await remixer.ensureContext();
+        }
+    } catch (ctxError) {
+        console.error("Failed to resume audio context", ctxError);
+        error("Unable to start audio playback. Check console for details.");
+        return;
+    }
+    if (driver.isRunning()) {
+        driver.stop();
+    } else {
+        driver.start();
+    }
+}
+
 function init() {
     jQuery.ajaxSettings.traditional = true;  
     setDisplayMode(false);
+    setPlayingClass(null);
+    pulseNotes(baseNoteStrength);
 
     window.oncontextmenu = function(event) {
         event.preventDefault();
@@ -423,17 +450,18 @@ function init() {
 
     $("#error").hide();
 
-    $("#play").click(
-        function() {
-            if (driver.isRunning()) {
-                driver.stop();
-            } else {
-                driver.start();
-            }
-        }
-    );
+    var playButton = $("#play");
+    playButton.prop("disabled", true);
+    playButton.on("click", async function(event) {
+        event.preventDefault();
+        await togglePlayback();
+    });
 
-    W = $(window).width() - 100;
+    var containerWidth = $("#tiles").innerWidth();
+    if (!containerWidth || containerWidth < 100) {
+        containerWidth = $(window).width() - 140;
+    }
+    W = containerWidth;
     paper = Raphael("tiles", W, TH);
     $(document).keydown(keydown);
 
@@ -446,9 +474,10 @@ function init() {
 
     } else {
         var context = getAudioContext();
+        var initialTrid = processParams();
         remixer = createJRemixer(context, $);
         driver = Driver(remixer.getPlayer());
-        processParams();
+        fetchAnalysis(initialTrid);
     }
 }
 
@@ -461,57 +490,38 @@ function showPlotPage(trid) {
 
 function setURL() {
     if (curTrack) {
-        var p = '?trid=' + curTrack.id;
+        var p = "?trid=" + curTrack.id + "&mode=" + mode;
         history.replaceState({}, document.title, p);
     }
     tweetSetup(curTrack);
 }
 
 function tweetSetup(t) {
-    $(".twitter-share-button").remove();
-    var tweet = $('<a>')
-        .attr('href', "https://twitter.com/share")
-        .attr('id', "tweet")
-        .attr('class', "twitter-share-button")
-        .attr('data-lang', "en")
-        .attr('data-count', "none")
-        .text('Tweet');
+    return;
 
-    $("#tweet-span").prepend(tweet);
-    if (t) {
-        tweet.attr('data-text',  "Listen to " + t.fixedTitle + " #autocanonizer");
-        tweet.attr('data-url', document.URL);
-    } 
-    // twitter can be troublesome. If it is not there, don't bother loading it
-    if ('twttr' in window) {
-        twttr.widgets.load();
-    }
 }
 
 function setSpeedFactor(factor) {
-    master.player.setSpeedFactor(factor);
-    $("#speed").text(Math.round(factor * 100));
+    if (driver && driver.player && typeof driver.player.setSpeedFactor === "function") {
+        driver.player.setSpeedFactor(factor);
+    }
+    var speedDisplay = $("#speed");
+    if (speedDisplay.length) {
+        speedDisplay.text(Math.round(factor * 100));
+    }
 }
 
 function processParams() {
-    var params = {};
-    var q = document.URL.split('?')[1];
-    if(q != undefined){
-        q = q.split('&');
-        for(var i = 0; i < q.length; i++){
-            var pv = q[i].split('=');
-            var p = pv[0];
-            var v = pv[1];
-            params[p] = v;
-        }
+    var params = new URLSearchParams(window.location.search);
+    var requestedMode = params.get("mode");
+    if (requestedMode) {
+        requestedMode = requestedMode.toLowerCase();
     }
-
-    if ('trid' in params) {
-        var trid = params['trid'];
-        fetchAnalysis(trid);
-    } else {
-        fetchAnalysis('TRQWWGY13B03FB1D48');
+    if (requestedMode === "jukebox" || requestedMode === "canon") {
+        mode = requestedMode;
     }
+    var trid = params.get("trid");
+    return trid ? trid.trim() : DEFAULT_TRACK_ID;
 }
 
 var tilePrototype = {
@@ -524,12 +534,17 @@ var tilePrototype = {
     },
 
     play:function(force) {
+        var engine = driver && driver.player ? driver.player : null;
         if (force || shifted) {
             this.playStyle();
-            player.play(this.q);
+            if (engine && typeof engine.playQ === "function") {
+                engine.playQ(this.q);
+            }
         } else if (controlled) {
             this.queueStyle();
-            player.queue(this.q);
+            if (driver && typeof driver.setNextQ === "function") {
+                driver.setNextQ(this.q);
+            }
         } else {
             this.selectStyle();
         }
@@ -577,17 +592,28 @@ var tilePrototype = {
     unplay: function() {
         this.normal();
         if (shifted) {
-            player.stop(this.q);
+            var engine = driver && driver.player ? driver.player : null;
+            if (engine && typeof engine.stop === "function") {
+                engine.stop();
+            }
         }
     },
 
     init:function() {
         var that = this;
-        this.rect.mousedown(function(event) { 
+        this.rect.mousedown(async function(event) {
             event.preventDefault();
             driver.setNextQ(that.q);
             if (!driver.isRunning()) {
-                driver.resume();
+                try {
+                    if (remixer && typeof remixer.ensureContext === "function") {
+                        await remixer.ensureContext();
+                    }
+                    driver.resume();
+                } catch (ctxError) {
+                    console.error("Failed to resume audio context", ctxError);
+                    error("Unable to start audio playback. Check console for details.");
+                }
             } 
         });
     }
@@ -702,6 +728,7 @@ var vPad = 20;
 var hPad = 20;
 
 function createTiles(qlist) {
+    tiles = [];
     normalizeColor();
     var GH = H - vPad * 2;
     var HB = H - vPad;
@@ -709,16 +736,18 @@ function createTiles(qlist) {
 
     for (var i = 0; i < qlist.length; i++) {
         var q = qlist[i];
-        var tileWidth = TW * q.duration / trackDuration; 
+        var tileWidth = TW * q.duration / trackDuration;
         var x = hPad + TW * q.start / trackDuration;
         var height = (H - vPad) * Math.pow(q.median_volume, 4);
         createTile(i, q, x, HB - height, tileWidth, height);
     }
-    drawConnections(qlist);
-    drawSections();
+    if (mode === "canon") {
+        drawConnections(qlist);
+    }
     updateCursors(qlist[0]);
     return tiles;
 }
+
 
 function drawConnections(qlist) {
     var maxDelta = 0;
@@ -909,38 +938,18 @@ function fmtTime(time) {
     }
 }
 
-function Driver(player) {
+function createCanonDriver(player) {
     var curQ = 0;
     var running = false;
     var mtime = $("#mtime");
-    var nextTime = 0;
 
-    function stop () {
+    function stop() {
         running = false;
         player.stop();
         $("#play").text("Play");
         setURL();
-        $("#tweet-span").show();
-    }
-
-    function processOld() {
-        if (curQ >= masterQs.length) {
-            stop();
-        } else if (running) {
-            var masterQ = masterQs[curQ];
-            var secondaryQ = masterQ.other;
-            var otherGain = (1 - masterGain) * masterQ.otherGain;
-            var delay = player.play(0, masterQ, masterQ.duration + .001, masterGain, 0);
-            player.play(0, secondaryQ, masterQ.duration + .001,  otherGain, 1);
-            delay = masterQ.duration;
-
-            curQ++;
-            setTimeout( function () { process(); }, 1000 * delay );
-            masterQ.tile.highlight();
-            masterQ.other.tile.highlight2();
-            updateCursors(masterQ);
-            mtime.text(fmtTime(masterQ.start));
-        }
+        setPlayingClass(null);
+        pulseNotes(baseNoteStrength);
     }
 
     function process() {
@@ -948,37 +957,39 @@ function Driver(player) {
             stop();
         } else if (running) {
             var nextQ = masterQs[curQ];
-            var otherGain = (1 - masterGain) * nextQ.otherGain;
-            var delay = player.playQ(nextQ, masterGain, otherGain);
+            var delay = player.playQ(nextQ);
             curQ++;
-            setTimeout( function () { process(); }, 1000 * delay );
+            setTimeout(function() { process(); }, 1000 * delay);
             nextQ.tile.highlight();
-            nextQ.other.tile.highlight2();
+            if (nextQ.other && nextQ.other.tile) {
+                nextQ.other.tile.highlight2();
+            }
             updateCursors(nextQ);
             mtime.text(fmtTime(nextQ.start));
+            pulseNotes(nextQ.median_volume || nextQ.volume || baseNoteStrength);
         }
     }
 
-    var theInterface = {
+    return {
         start: function() {
             resetTileColors(masterQs);
             curQ = 0;
-            nextTime = 0;
             running = true;
             process();
-            $("#tweet-span").hide();
             setURL();
-            $("#play").text('Stop');
+            $("#play").text("Stop");
+            setPlayingClass("canon");
+            pulseNotes(baseNoteStrength);
         },
 
         resume: function() {
             resetTileColors(masterQs);
-            nextTime = 0;
             running = true;
             process();
-            $("#tweet-span").hide();
             setURL();
-            $("#play").text('Stop');
+            $("#play").text("Stop");
+            setPlayingClass("canon");
+            pulseNotes(baseNoteStrength);
         },
 
         stop: stop,
@@ -994,17 +1005,147 @@ function Driver(player) {
 
         setNextQ: function(q) {
             curQ = q.which;
+            if (!running) {
+                q.tile.highlight();
+                updateCursors(q);
+                mtime.text(fmtTime(q.start));
+                pulseNotes(baseNoteStrength);
+            }
         }
-    }
-    return theInterface;
+    };
 }
 
+function createJukeboxDriver(player) {
+    var currentIndex = 0;
+    var running = false;
+    var mtime = $("#mtime");
+    var jumpProbability = 0.35;
 
-window.onload = init;
+    function stop() {
+        running = false;
+        player.stop();
+        $("#play").text("Play");
+        setURL();
+        setPlayingClass(null);
+        pulseNotes(baseNoteStrength);
+    }
+
+    function chooseNext(q) {
+        var sequential = q.next ? q.next.which : 0;
+        var options = [];
+        if (q.neighbors) {
+            for (var i = 0; i < q.neighbors.length; i++) {
+                var candidate = q.neighbors[i].beat;
+                if (candidate && candidate.which !== q.which) {
+                    options.push(candidate.which);
+                }
+            }
+        }
+        var filtered = _.filter(options, function(idx) {
+            return Math.abs(idx - q.which) > 2;
+        });
+        if (filtered.length === 0) {
+            filtered = options;
+        }
+        if (filtered.length > 0 && Math.random() < jumpProbability) {
+            return filtered[Math.floor(Math.random() * filtered.length)];
+        }
+        if (sequential >= masterQs.length) {
+            sequential = 0;
+        }
+        return sequential;
+    }
+
+    function process() {
+        if (!running) {
+            return;
+        }
+        var q = masterQs[currentIndex];
+        var delay = player.playQ(q);
+        q.tile.highlight();
+        updateCursors(q);
+        mtime.text(fmtTime(q.start));
+        pulseNotes(q.median_volume || q.volume || baseNoteStrength);
+        var nextIndex = chooseNext(q);
+        if (nextIndex < 0 || nextIndex >= masterQs.length) {
+            nextIndex = 0;
+        }
+        currentIndex = nextIndex;
+        if (delay <= 0 || isNaN(delay)) {
+            delay = q.duration;
+        }
+        setTimeout(function() { process(); }, 1000 * delay);
+    }
+
+    return {
+        start: function() {
+            resetTileColors(masterQs);
+            currentIndex = 0;
+            running = true;
+            process();
+            setURL();
+            $("#play").text("Stop");
+            setPlayingClass("jukebox");
+            pulseNotes(baseNoteStrength);
+        },
+
+        resume: function() {
+            resetTileColors(masterQs);
+            running = true;
+            process();
+            setURL();
+            $("#play").text("Stop");
+            setPlayingClass("jukebox");
+            pulseNotes(baseNoteStrength);
+        },
+
+        stop: stop,
+
+        isRunning: function() {
+            return running;
+        },
+
+        process: function() {
+            process();
+        },
+        player: player,
+
+        setNextQ: function(q) {
+            currentIndex = q.which;
+            if (!running) {
+                q.tile.highlight();
+                updateCursors(q);
+                mtime.text(fmtTime(q.start));
+                pulseNotes(q.median_volume || q.volume || baseNoteStrength);
+            }
+        }
+    };
+}
+
+function Driver(player) {
+    if (mode === "jukebox") {
+        return createJukeboxDriver(player);
+    } else {
+        return createCanonDriver(player);
+    }
+}
+
+    window.onload = init;
 
 
 function ga_track(page, action, id) {
     _gaq.push(['_trackEvent', page, action, id]);
 }
-</script>
+
+
+
+
+
+
+
+
+
+
+window.onload = init;
+
 
