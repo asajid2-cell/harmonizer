@@ -2210,7 +2210,7 @@ function createCanonDriver(player) {
                     var si = align.start_index;
                     var duration = trackDuration || (masterQs && masterQs.length ? masterQs[masterQs.length - 1].start + masterQs[masterQs.length - 1].duration : 0);
                     var beats = masterQs || [];
-                    // clamp recommended start if it’s too deep into the song
+                    // clamp recommended start if itΓÇÖs too deep into the song
                     var maxStartTime = Math.min(45, duration * 0.25);
                     if (typeof si === "number" && si >= 0 && si < beats.length) {
                         var siTime = beats[si].start || 0;
@@ -2287,20 +2287,17 @@ function createJukeboxDriver(player, options) {
     var running = false;
     var mtime = $("#mtime");
     var modeName = options.modeName || "jukebox";
-    var minLoopBeats = Math.max(4, Math.floor(options.minLoopBeats || 12));
-    var maxSequentialBeats = Math.max(minLoopBeats + 2, Math.floor(options.maxSequentialBeats || minLoopBeats * 3));
-    var loopThreshold = (typeof options.loopThreshold === "number") ? Math.max(0.05, Math.min(0.95, options.loopThreshold)) : 0.55;
-    var sectionBias = (typeof options.sectionBias === "number") ? Math.max(0, Math.min(1, options.sectionBias)) : 0.6;
-    var jumpVariance = (typeof options.jumpVariance === "number") ? Math.max(0, Math.min(1, options.jumpVariance)) : 0.4;
+    var minLoopBeats = Math.max(4, options.minLoopBeats || 12);
+    var maxSequentialBeats = Math.max(minLoopBeats + 4, options.maxSequentialBeats || minLoopBeats * 3);
+    var loopThreshold = (typeof options.loopThreshold === "number") ? options.loopThreshold : 0.55;
     var loopChoices = [];
     var loopGraph = {};
     var loopHistory = [];
-    var LOOP_HISTORY_LIMIT = Math.max(4, Math.round(6 + jumpVariance * 8));
+    var LOOP_HISTORY_LIMIT = 8;
     var beatsUntilJump = 0;
     var recentSections = [];
     var sectionAnchors = [];
     var orderedSectionAnchors = [];
-    var RECENT_SECTION_LIMIT = Math.max(6, Math.round(10 + jumpVariance * 6));
 
     (function initializeSectionAnchors() {
         if (!masterQs || !masterQs.length) {
@@ -2539,22 +2536,8 @@ function createJukeboxDriver(player, options) {
     function scheduleNextJump(force) {
         var minB = minLoopBeats;
         var maxB = maxSequentialBeats;
-        var bias = Math.max(0.1, Math.min(0.9, 0.35 + jumpVariance * 0.45));
-        var ceiling = force ? Math.min(maxB, Math.round(minB + (maxB - minB) * bias)) : maxB;
-        if (ceiling <= minB) {
-            beatsUntilJump = minB;
-            return;
-        }
-        var spread = Math.max(1, ceiling - minB);
-        var exponent = 1 + (1 - jumpVariance) * 1.2;
-        var sample = Math.pow(Math.random(), exponent);
-        beatsUntilJump = minB + Math.round(sample * spread);
-        if (beatsUntilJump > maxB) {
-            beatsUntilJump = maxB;
-        }
-        if (beatsUntilJump < minB) {
-            beatsUntilJump = minB;
-        }
+        var upper = force ? Math.max(minB + 2, Math.floor((minB + maxB) / 2)) : maxB;
+        beatsUntilJump = randomBetween(minB, upper);
     }
 
     function recordSectionVisit(sectionIdx) {
@@ -2562,7 +2545,7 @@ function createJukeboxDriver(player, options) {
             return;
         }
         recentSections.push(sectionIdx);
-        if (recentSections.length > RECENT_SECTION_LIMIT) {
+        if (recentSections.length > 12) {
             recentSections.shift();
         }
     }
@@ -2611,12 +2594,9 @@ function createJukeboxDriver(player, options) {
         var total = 0;
         _.each(filtered, function(edge) {
             var simNorm = Math.max(0, Math.min(1, (edge.similarity + 1) / 2));
-            var spanTarget = minLoopBeats + (maxSequentialBeats - minLoopBeats) * (0.4 + jumpVariance * 0.4);
-            var spanNorm = Math.min(1, Math.max(0.2, edge.span / Math.max(minLoopBeats, spanTarget)));
-            var sameSectionBoost = 0.08 + sectionBias * 0.45;
-            var crossSectionBoost = 0.08 + (1 - sectionBias) * 0.25;
-            var sectionBonus = edge.sameSection ? sameSectionBoost : crossSectionBoost;
-            var weight = 0.22 + simNorm * 0.5 + spanNorm * (0.18 + jumpVariance * 0.25) + sectionBonus;
+            var spanNorm = Math.min(1, Math.max(0.25, edge.span / (minLoopBeats * 1.5)));
+            var sectionBonus = edge.sameSection ? 0.18 : 0.08;
+            var weight = 0.28 + simNorm * 0.5 + spanNorm * 0.25 + sectionBonus;
             var targetSection = null;
             if (masterQs[edge.target] && typeof masterQs[edge.target].section === "number") {
                 targetSection = masterQs[edge.target].section;
@@ -2625,8 +2605,7 @@ function createJukeboxDriver(player, options) {
                 var depth = 0;
                 for (var r = recentSections.length - 1; r >= 0 && depth < 4; r--, depth++) {
                     if (recentSections[r] === targetSection) {
-                        var penaltyScale = 0.08 + (1 - sectionBias) * 0.22;
-                        weight -= penaltyScale * (4 - depth);
+                        weight -= 0.12 * (4 - depth);
                         break;
                     }
                 }
@@ -2750,44 +2729,19 @@ function createJukeboxDriver(player, options) {
     };
 }
 
-function getLoopOptionsForMode(loopMode) {
-    var groupKey = loopMode === "eternal" ? "eternalLoop" : "jukeboxLoop";
-    var defaults = cloneAdvancedDefaults(groupKey);
-    var active = cloneAdvancedState(groupKey);
-    var useAdvanced = isAdvancedGroupEnabled(groupKey);
-    var source = useAdvanced ? active : defaults;
-    var minLoop = Math.max(4, Math.floor(source.minLoopBeats || defaults.minLoopBeats || 8));
-    var maxSequential = Math.max(minLoop + 2, Math.floor(source.maxSequentialBeats || defaults.maxSequentialBeats || (minLoop * 3)));
-    var threshold = (typeof source.loopThreshold === "number") ? Math.max(0.05, Math.min(0.95, source.loopThreshold)) : defaults.loopThreshold || 0.55;
-    var sectionBias = (typeof source.sectionBias === "number") ? Math.max(0, Math.min(1, source.sectionBias)) : (defaults.sectionBias !== undefined ? defaults.sectionBias : 0.6);
-    var jumpVariance = (typeof source.jumpVariance === "number") ? Math.max(0, Math.min(1, source.jumpVariance)) : (defaults.jumpVariance !== undefined ? defaults.jumpVariance : 0.4);
-
-    // Persist sanitized values back to active settings when advanced is enabled
-    source.minLoopBeats = minLoop;
-    source.maxSequentialBeats = maxSequential;
-    source.loopThreshold = threshold;
-    source.sectionBias = sectionBias;
-    source.jumpVariance = jumpVariance;
-
-    if (useAdvanced) {
-        advancedSettings[groupKey] = source;
-    }
-
-    return {
-        modeName: loopMode,
-        minLoopBeats: minLoop,
-        maxSequentialBeats: maxSequential,
-        loopThreshold: threshold,
-        sectionBias: sectionBias,
-        jumpVariance: jumpVariance
-    };
-}
-
 function Driver(player) {
     if (mode === "jukebox") {
-        return createJukeboxDriver(player, getLoopOptionsForMode("jukebox"));
+        return createJukeboxDriver(player, {
+            modeName: "jukebox",
+            minLoopBeats: 12,
+            loopThreshold: 0.55
+        });
     } else if (mode === "eternal") {
-        return createJukeboxDriver(player, getLoopOptionsForMode("eternal"));
+        return createJukeboxDriver(player, {
+            modeName: "eternal",
+            minLoopBeats: 8,
+            loopThreshold: 0.5
+        });
     }
     return createCanonDriver(player);
 }
