@@ -45,7 +45,7 @@
     overflow: hidden;
     background: rgba(20, 3, 9, 0.42);
     box-shadow: inset 0 0 60px rgba(232, 180, 184, 0.08);
-    transition: box-shadow 0.5s ease, background 0.5s ease, transform 0.5s ease;
+    transition: box-shadow 0.5s ease, opacity 0.5s ease, transform 0.5s ease;
 }
 
 .music-frame::before {
