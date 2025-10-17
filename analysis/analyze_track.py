@@ -24,11 +24,10 @@ SILENCE_DB = -60.0
 MIN_SECTION_DURATION = 2.0
 
 CANON_CONTEXT_BEATS = 5
-CANON_SIMILARITY_THRESHOLD = 0.58
-CANON_MIN_PHASE_ALIGNMENT = 0.80
+CANON_SIMILARITY_THRESHOLD = 0.50
+CANON_MIN_PHASE_ALIGNMENT = 0.70
 CANON_MIN_PAIRS = 6
 CANON_TOP_CANDIDATES = 8
-CANON_MAX_OFFSET_FRACTION = 0.65  # limit excessively long wraparound offsets
 
 
 @dataclass
@@ -547,7 +546,6 @@ def _collect_canon_candidates(
                     + 0.05 * max_val
                     - 0.03 * variability_penalty
                     + 0.08 * score.high_similarity_ratio * length
-                    + 0.035 * min(1.0, score.offset / max(8, min_pairs))
                 )
                 if threshold < similarity_threshold:
                     run_score *= 0.92
@@ -586,14 +584,8 @@ def _evaluate_offsets(
     similarity_threshold: float,
 ) -> List[OffsetScore]:
     n_beats = ssm.shape[0]
-    if n_beats <= 0:
-        max_offset_beats = 0
-    else:
-        max_offset_beats = max(4, min(n_beats - 1, int(round(n_beats * CANON_MAX_OFFSET_FRACTION))))
     scores: List[OffsetScore] = []
     for offset in range(1, n_beats):
-        if offset > max_offset_beats:
-            continue
         diag = np.diag(ssm, k=offset)
         if diag.size < min_pairs:
             continue
@@ -622,22 +614,7 @@ def _evaluate_offsets(
                 high_similarity_ratio=float(high_ratio),
             )
         )
-    # Prefer offsets that align on bar boundaries (multiples of beats_per_bar)
-    def _score_key(s: OffsetScore) -> Tuple[float, float, float, float]:
-        bar_bonus = 0.0
-        if beats_per_bar > 0 and (s.offset % beats_per_bar) == 0:
-            bar_bonus = 0.05  # small nudge to prefer bar-aligned offsets
-        offset_weight = min(0.12, 0.04 * (s.offset / max(1, beats_per_bar)))
-        size_bonus = min(0.18, 0.18 * (s.offset / max(8, max_offset_beats)))
-        stability = s.mean - 0.4 * s.std
-        return (
-            stability + bar_bonus + offset_weight,
-            s.high_similarity_ratio + size_bonus,
-            s.phase_alignment,
-            float(s.offset),
-        )
-
-    scores.sort(key=_score_key, reverse=True)
+    scores.sort(key=lambda s: (s.mean - 0.4 * s.std, s.high_similarity_ratio), reverse=True)
     return scores
 
 
@@ -735,9 +712,6 @@ def _apply_canon_candidates(
     return assignments, pair_similarity, coverage, segments
 
 
-    
-
-
 def _fill_unassigned_ranges(
     assignments: np.ndarray,
     pair_similarity: np.ndarray,
@@ -748,7 +722,6 @@ def _fill_unassigned_ranges(
     similarity_threshold: float,
     min_phase_alignment: float,
     min_pairs: int,
-    max_offset_beats: int,
 ) -> List[Dict[str, object]]:
     """Fill remaining gaps by choosing the best offset per contiguous region."""
     n_beats = ssm.shape[0]
@@ -759,7 +732,6 @@ def _fill_unassigned_ranges(
 
     default_offset = offset_scores[0].offset if offset_scores else 1
     default_offset = max(1, min(default_offset, n_beats - 1))
-    default_offset = max(min_pairs, min(default_offset, max_offset_beats if max_offset_beats else default_offset))
 
     # build list of contiguous uncovered ranges
     ranges: List[Tuple[int, int]] = []
@@ -793,8 +765,6 @@ def _fill_unassigned_ranges(
                 continue
             offset = (idx_candidate - start) % n_beats
             if offset == 0:
-                continue
-            if offset > max_offset_beats:
                 continue
             candidate_offsets.add(offset)
 
@@ -884,17 +854,10 @@ def _compute_loop_candidates(
         return loop_edges
 
     min_similarity = float(max(-1.0, min_similarity))
-    # Always provide some candidates per beat to ensure the jukebox can jump.
-    # Prefer same-phase neighbors, skip near-adjacent indices, and cap per-beat count.
     for src in range(n_beats):
         row = ssm[src]
         indices = np.argsort(row)[::-1]
         added = 0
-        # dynamic threshold derived from the top-k neighborhood, but never blocks all
-        top_k = min(16, len(indices))
-        k_vals = [float(row[i]) for i in indices[:top_k] if i != src]
-        dyn_min = float(np.percentile(k_vals, 20)) if k_vals else -1.0
-        dyn_min = max(dyn_min, float(min_similarity))
         for dst in indices:
             if dst == src:
                 continue
@@ -903,9 +866,8 @@ def _compute_loop_candidates(
             if contexts[src].phase != contexts[dst].phase:
                 continue
             sim = float(row[dst])
-            if sim < dyn_min and added >= max(2, max_neighbors // 2):
-                # allow a couple of edges even if below dyn_min to avoid starvation
-                continue
+            if sim < min_similarity:
+                break
             loop_edges.append(
                 {
                     "source": int(src),
@@ -954,10 +916,6 @@ def compute_canon_alignment(
         similarity_threshold=similarity_threshold,
     )
     n_beats = len(beats)
-    if n_beats <= 0:
-        max_offset_beats = 0
-    else:
-        max_offset_beats = max(4, min(n_beats - 1, int(round(n_beats * CANON_MAX_OFFSET_FRACTION))))
     loop_candidates = _compute_loop_candidates(
         ssm=ssm,
         contexts=contexts,
@@ -967,7 +925,7 @@ def compute_canon_alignment(
     if not offsets:
         if n_beats == 0:
             return None
-        fallback_offset = max(1, min_pairs, min(max_offset_beats if n_beats > 1 else 1, n_beats - 1)) if n_beats > 1 else 0
+        fallback_offset = 1 if n_beats > 1 else 0
         assignments = np.array(
             [(idx + fallback_offset) % n_beats for idx in range(n_beats)],
             dtype=np.int32,
@@ -1008,13 +966,7 @@ def compute_canon_alignment(
         }
 
     top = offsets[:top_candidates]
-    # Prefer a default offset that aligns on bar boundaries if available among top
     default_offset = top[0].offset
-    if any((s.offset % beats_per_bar) == 0 for s in top) and beats_per_bar > 0:
-        bar_aligned = [s for s in top if (s.offset % beats_per_bar) == 0]
-        if bar_aligned:
-            # choose the strongest among bar-aligned
-            default_offset = bar_aligned[0].offset
 
     candidates = _collect_canon_candidates(
         ssm=ssm,
@@ -1040,7 +992,6 @@ def compute_canon_alignment(
         similarity_threshold=similarity_threshold,
         min_phase_alignment=min_phase_alignment,
         min_pairs=min_pairs,
-        max_offset_beats=max_offset_beats,
     )
     segments = primary_segments + extra_segments
 
@@ -1048,55 +999,13 @@ def compute_canon_alignment(
     n_beats = len(beats)
     if n_beats:
         fallback_offset = default_offset if default_offset > 0 else 1
-        fallback_offset = max(fallback_offset, min_pairs, max(1, min(max_offset_beats if max_offset_beats else fallback_offset, n_beats - 1)))
         for idx in range(n_beats):
             if assignments[idx] < 0:
                 dst = (idx + fallback_offset) % n_beats
                 assignments[idx] = dst
                 pair_similarity[idx] = float(ssm[idx, dst])
                 coverage[idx] = True
-            else:
-                dst = assignments[idx]
-                raw_offset = dst - idx
-                if raw_offset < 0:
-                    raw_offset += n_beats
-                if raw_offset > max_offset_beats:
-                    dst = (idx + fallback_offset) % n_beats
-                    assignments[idx] = dst
-                    pair_similarity[idx] = float(ssm[idx, dst])
-                    coverage[idx] = True
     coverage_ratio = float(np.mean(coverage.astype(np.float32))) if n_beats else 0.0
-
-    # Choose a recommended start beat on a bar boundary (phase==0) that maximizes similarity
-    start_index = 0
-    if n_beats:
-        threshold = float(similarity_threshold)
-        phase_candidates = [
-            i
-            for i in range(n_beats)
-            if contexts[i].phase == 0 and float(pair_similarity[i]) >= threshold
-        ]
-        if phase_candidates:
-            start_index = int(min(phase_candidates))
-        else:
-            early_candidates = [
-                i for i in range(n_beats) if float(pair_similarity[i]) >= threshold
-            ]
-            if early_candidates:
-                start_index = int(min(early_candidates))
-            else:
-                candidates_idx = [i for i in range(n_beats) if contexts[i].phase == 0]
-                if not candidates_idx:
-                    candidates_idx = list(range(n_beats))
-                best_i = max(
-                    candidates_idx,
-                    key=lambda i: float(pair_similarity[i])
-                    if i < len(pair_similarity)
-                    else 0.0,
-                )
-                start_index = int(best_i)
-
-    # No additional injections; keep the canon alignment strictly data-driven
 
     transition_candidates: Dict[int, List[Tuple[int, float]]] = defaultdict(list)
     for idx in range(n_beats):
@@ -1117,7 +1026,6 @@ def compute_canon_alignment(
                     "similarity": float(sim),
                 }
             )
-
 
     # Provide legacy run data for the primary offset
     diag = np.diag(ssm, k=default_offset) if default_offset > 0 else np.array([])
@@ -1167,7 +1075,6 @@ def compute_canon_alignment(
         "transitions": transitions,
         "coverage": coverage_info,
         "loop_candidates": loop_candidates,
-        "start_index": int(start_index),
         "notes": {
             "candidate_count": len(candidates),
             "primary_segments": len(primary_segments),

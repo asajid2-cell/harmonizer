@@ -34,6 +34,7 @@ var canonSettings = {
     variation: 2
 };
 var canonBaseAssignments = [];
+var canonAdvancedEnabled = false;
 
 // From Crockford, Douglas (2008-12-17). JavaScript: The Good Parts (Kindle Locations 734-736). Yahoo Press.
 
@@ -135,7 +136,7 @@ var yesSims = 0
 
 function calculateNearestNeighborsForQuantum(list, q1) {
     var neighbors = [];
-    var maxNeighbors = 20;
+    var maxNeighbors = canonAdvancedEnabled ? 20 : 10;
     var duration = trackDuration || (masterQs && masterQs.length ? masterQs[masterQs.length - 1].start + masterQs[masterQs.length - 1].duration : 0);
     var MIN_INDEX_SPREAD = 3;
 
@@ -493,10 +494,20 @@ function regenerateCanonMapping(options) {
     }
     options = options || {};
     restoreBaseCanonMapping(masterQs);
+
+    if (!canonAdvancedEnabled) {
+        assignNormalizedVolumes(masterQs);
+        refreshCanonVisualization();
+        if (typeof window.onCanonRegenerated === "function") {
+            window.onCanonRegenerated({ mode: "legacy" });
+        }
+        return;
+    }
+
     var minOffset = Math.max(1, Math.floor(canonSettings.minOffsetBeats || 1));
     var maxOffset = Math.max(minOffset + 1, Math.floor(canonSettings.maxOffsetBeats || (masterQs.length * 0.6)));
     maxOffset = Math.min(maxOffset, masterQs.length - 1);
-    var dwell = Math.max(2, Math.floor(canonSettings.dwellBeats || 4));
+    var dwell = Math.max(1, Math.floor(canonSettings.dwellBeats || 4));
     var density = Math.max(1, Math.floor(canonSettings.density || 3));
     var variation = Math.max(0, Math.floor(canonSettings.variation || 0));
     var spacing = Math.max(8, Math.round(36 / density) + 12);
@@ -528,7 +539,8 @@ function regenerateCanonMapping(options) {
             maxOffset: maxOffset,
             dwell: dwell,
             density: density,
-            variation: variation
+            variation: variation,
+            mode: "advanced"
         });
     }
 }
@@ -576,6 +588,8 @@ if (typeof window !== "undefined") {
             variation: canonSettings.variation
         };
     };
+    window.setCanonAdvancedEnabled = setCanonAdvancedEnabled;
+    window.isCanonAdvancedEnabled = function() { return canonAdvancedEnabled; };
 }
 
 function enrichOverlayConnections(qlist, options) {
@@ -817,6 +831,25 @@ function ensureMinimumOffset(qlist, minAbsOffset, maxAbsOffset) {
     });
 }
 
+function setCanonAdvancedEnabled(enabled) {
+    var normalized = !!enabled;
+    if (normalized === canonAdvancedEnabled) {
+        return;
+    }
+    canonAdvancedEnabled = normalized;
+    if (canonAdvancedEnabled && masterQs && masterQs.length) {
+        _.each(masterQs, function(q) {
+            calculateNearestNeighborsForQuantum(masterQs, q);
+        });
+    }
+    if (mode === "canon" && masterQs && masterQs.length) {
+        regenerateCanonMapping({ reason: "toggle" });
+    }
+    if (typeof window.onCanonModeChanged === "function") {
+        window.onCanonModeChanged(canonAdvancedEnabled);
+    }
+}
+
 function augmentCanonNeighbors(qlist, alignment) {
     if (!alignment || !alignment.transitions || !alignment.transitions.length) {
         return;
@@ -1047,6 +1080,9 @@ function allReady() {
         if (typeof window.onCanonTrackReady === "function") {
             window.onCanonTrackReady(null);
         }
+    }
+    if (typeof window.onCanonModeChanged === "function") {
+        window.onCanonModeChanged(canonAdvancedEnabled);
     }
 
     isTrackReady = true;

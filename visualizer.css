@@ -97,6 +97,20 @@
     gap: 16px;
 }
 
+.canon-advanced-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.78rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgba(232, 180, 184, 0.68);
+}
+
+.canon-advanced-toggle input {
+    accent-color: var(--color-accent);
+}
+
 .canon-setting-row {
     display: flex;
     align-items: center;
