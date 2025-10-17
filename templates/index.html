@@ -108,7 +108,8 @@
                         </footer>
                     </div>
                     <aside class="viz-sidebar hidden" id="advanced-sidebar">
-                        <div id="advanced-controls-header" class="viz-tuning hidden">
+                        <div id="advanced-controls-header" class="advanced-controls-header hidden">
+                            <select id="advanced-group-select" class="advanced-group-select"></select>
                             <label class="advanced-mode-toggle">
                                 <input type="checkbox" id="advanced-mode-toggle">
                                 <span>Advanced mode</span>
@@ -480,6 +481,386 @@
                 canonAdvancedToggle.checked = !!enabled;
             }
         };
+
+        const advancedSidebar = document.getElementById('advanced-sidebar');
+        const advancedControlsHeader = document.getElementById('advanced-controls-header');
+        const advancedGroupSelect = document.getElementById('advanced-group-select');
+        const advancedModeToggle = document.getElementById('advanced-mode-toggle');
+        const advancedApplyButton = document.getElementById('advanced-apply');
+        const advancedResetButton = document.getElementById('advanced-reset');
+        const advancedSettingsPanel = document.getElementById('advanced-settings-panel');
+        const advancedContainer = document.getElementById('advanced-control-container');
+        const presetNameInput = document.getElementById('preset-name');
+        const presetSaveButton = document.getElementById('preset-save');
+        const presetDownloadButton = document.getElementById('preset-download');
+        const presetUploadInput = document.getElementById('preset-upload');
+        const presetList = document.getElementById('preset-list');
+
+        const advancedGroupConfig = {
+            canonOverlay: {
+                label: 'Autocanonizer Overlay',
+                description: 'Tune how the canon overlay enters, how dense it is, and how much variation it allows.',
+                fields: [
+                    { key: 'minOffsetBeats', label: 'Minimum Offset', min: 1, max: 96, step: 1, format: (v) => `${v} beats`, description: 'Earliest beat separation between overlay voices.' },
+                    { key: 'maxOffsetBeats', label: 'Maximum Offset', min: 2, max: 128, step: 1, format: (v) => `${v} beats`, description: 'Largest allowed beat offset between overlay voices.' },
+                    { key: 'dwellBeats', label: 'Dwell', min: 1, max: 16, step: 1, format: (v) => `${v} beats`, description: 'Minimum beats to remain on a pairing before retargeting.' },
+                    { key: 'density', label: 'Density', min: 1, max: 6, step: 1, format: (v) => `${v}/6`, description: 'Higher values add more simultaneous overlay activity.' },
+                    { key: 'variation', label: 'Variation', min: 0, max: 10, step: 1, format: (v) => `${v}`, description: 'Controls how adventurous the overlay can be when rewiring connections.' }
+                ]
+            },
+            eternalOverlay: {
+                label: 'Eternal Canonizer Overlay',
+                description: 'Shape the multivoice overlay used in Eternal Canonizer mode.',
+                fields: [
+                    { key: 'minOffsetBeats', label: 'Minimum Offset', min: 1, max: 96, step: 1, format: (v) => `${v} beats`, description: 'Earliest beat separation for the overlay voices.' },
+                    { key: 'maxOffsetBeats', label: 'Maximum Offset', min: 2, max: 128, step: 1, format: (v) => `${v} beats`, description: 'Largest beat separation for overlay voices.' },
+                    { key: 'dwellBeats', label: 'Dwell', min: 1, max: 16, step: 1, format: (v) => `${v} beats`, description: 'Minimum beats before switching overlay target.' },
+                    { key: 'density', label: 'Density', min: 1, max: 6, step: 1, format: (v) => `${v}/6`, description: 'Higher values add thicker overlays.' },
+                    { key: 'variation', label: 'Variation', min: 0, max: 10, step: 1, format: (v) => `${v}`, description: 'Controls how much the overlay may deviate from its base pattern.' }
+                ]
+            },
+            jukeboxLoop: {
+                label: 'Eternal Jukebox Loops',
+                description: 'Adjust how the Eternal Jukebox chooses loops and when it jumps between sections.',
+                fields: [
+                    { key: 'minLoopBeats', label: 'Minimum Loop Length', min: 4, max: 64, step: 1, format: (v) => `${v} beats`, description: 'Shortest loop allowed when picking jump targets.' },
+                    { key: 'maxSequentialBeats', label: 'Sequential Ceiling', min: 8, max: 128, step: 1, format: (v) => `${v} beats`, description: 'Maximum beats to play before forcing a jump.' },
+                    { key: 'loopThreshold', label: 'Similarity Threshold', min: 0.3, max: 0.95, step: 0.01, format: (v) => `${Math.round(v * 100)}%`, description: 'Higher values require closer similarity before a loop is accepted.' },
+                    { key: 'sectionBias', label: 'Section Bias', min: 0, max: 1, step: 0.05, format: (v) => `${Math.round(v * 100)}% in-section`, description: 'Preference for staying within the same section when looping.' },
+                    { key: 'jumpVariance', label: 'Jump Variance', min: 0, max: 1, step: 0.05, format: (v) => `${Math.round(v * 100)}%`, description: 'Higher values encourage varied jump timing; lower values keep loops tighter.' }
+                ]
+            },
+            eternalLoop: {
+                label: 'Eternal Canonizer Loops',
+                description: 'Control loop behaviour when running the Eternal Canonizer.',
+                fields: [
+                    { key: 'minLoopBeats', label: 'Minimum Loop Length', min: 4, max: 64, step: 1, format: (v) => `${v} beats`, description: 'Shortest allowed loop when chaining canon segments.' },
+                    { key: 'maxSequentialBeats', label: 'Sequential Ceiling', min: 8, max: 128, step: 1, format: (v) => `${v} beats`, description: 'Maximum beats to play before forcing a jump to another segment.' },
+                    { key: 'loopThreshold', label: 'Similarity Threshold', min: 0.3, max: 0.95, step: 0.01, format: (v) => `${Math.round(v * 100)}%`, description: 'Higher values require stronger similarity before loops are used.' },
+                    { key: 'sectionBias', label: 'Section Bias', min: 0, max: 1, step: 0.05, format: (v) => `${Math.round(v * 100)}% in-section`, description: 'Controls how strongly the canon prefers staying within a section when looping.' },
+                    { key: 'jumpVariance', label: 'Jump Variance', min: 0, max: 1, step: 0.05, format: (v) => `${Math.round(v * 100)}%`, description: 'Influences how surprising the loop timing can be.' }
+                ]
+            }
+        };
+
+        let currentAdvancedGroup = 'canonOverlay';
+        let advancedValueDisplays = {};
+        let advancedDescriptionNode = null;
+
+        if (advancedSidebar && advancedControlsHeader && advancedGroupSelect && typeof window.getAdvancedSettings === 'function') {
+            initializeAdvancedSidebar();
+        }
+
+        function initializeAdvancedSidebar() {
+            advancedSidebar.classList.remove('hidden');
+            advancedControlsHeader.classList.remove('hidden');
+            if (advancedSettingsPanel) {
+                advancedSettingsPanel.classList.remove('hidden');
+                if (!advancedDescriptionNode) {
+                    advancedDescriptionNode = document.createElement('p');
+                    advancedDescriptionNode.className = 'advanced-description';
+                    advancedDescriptionNode.id = 'advanced-group-description';
+                    advancedSettingsPanel.insertBefore(advancedDescriptionNode, advancedSettingsPanel.firstChild);
+                }
+            }
+            populateAdvancedGroups();
+            bindAdvancedEvents();
+            renderAdvancedControls(currentAdvancedGroup);
+        }
+
+        function populateAdvancedGroups() {
+            const entries = Object.keys(advancedGroupConfig);
+            advancedGroupSelect.innerHTML = '';
+            entries.forEach((key) => {
+                const groupInfo = advancedGroupConfig[key];
+                const option = document.createElement('option');
+                option.value = key;
+                option.textContent = groupInfo.label;
+                advancedGroupSelect.appendChild(option);
+            });
+            if (entries.indexOf(currentAdvancedGroup) === -1) {
+                currentAdvancedGroup = entries[0];
+            }
+            advancedGroupSelect.value = currentAdvancedGroup;
+        }
+
+        function bindAdvancedEvents() {
+            advancedGroupSelect.addEventListener('change', () => {
+                const nextGroup = advancedGroupSelect.value;
+                renderAdvancedControls(nextGroup);
+            });
+            if (advancedModeToggle) {
+                advancedModeToggle.addEventListener('change', () => {
+                    const enabled = advancedModeToggle.checked;
+                    window.setAdvancedGroupEnabled(currentAdvancedGroup, enabled);
+                    setAdvancedControlsDisabled(!enabled);
+                });
+            }
+            if (advancedApplyButton) {
+                advancedApplyButton.addEventListener('click', () => {
+                    window.applyAdvancedGroup(currentAdvancedGroup, { source: 'manual' });
+                });
+            }
+            if (advancedResetButton) {
+                advancedResetButton.addEventListener('click', () => {
+                    window.resetAdvancedGroup(currentAdvancedGroup);
+                    renderAdvancedControls(currentAdvancedGroup);
+                });
+            }
+            if (presetSaveButton) {
+                presetSaveButton.addEventListener('click', () => {
+                    const rawName = presetNameInput ? presetNameInput.value.trim() : '';
+                    window.saveAdvancedPreset(currentAdvancedGroup, rawName || undefined);
+                    if (presetNameInput) {
+                        presetNameInput.value = '';
+                    }
+                    refreshPresetList(currentAdvancedGroup);
+                });
+            }
+            if (presetDownloadButton) {
+                presetDownloadButton.addEventListener('click', () => {
+                    const state = window.getAdvancedSettings(currentAdvancedGroup);
+                    if (!state || !state.settings) {
+                        return;
+                    }
+                    const payload = {
+                        version: 1,
+                        group: currentAdvancedGroup,
+                        name: `${advancedGroupConfig[currentAdvancedGroup].label} preset`,
+                        settings: state.settings
+                    };
+                    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const downloader = document.createElement('a');
+                    downloader.href = url;
+                    downloader.download = `${currentAdvancedGroup}-settings.json`;
+                    document.body.appendChild(downloader);
+                    downloader.click();
+                    document.body.removeChild(downloader);
+                    URL.revokeObjectURL(url);
+                });
+            }
+            if (presetUploadInput) {
+                presetUploadInput.addEventListener('change', (event) => {
+                    const file = event.target.files && event.target.files[0];
+                    if (!file) {
+                        return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        try {
+                            const parsed = JSON.parse(reader.result || '{}');
+                            window.importAdvancedPreset(currentAdvancedGroup, parsed);
+                            refreshPresetList(currentAdvancedGroup);
+                            renderAdvancedControls(currentAdvancedGroup);
+                        } catch (err) {
+                            console.error('Failed to import preset', err);
+                        }
+                    };
+                    reader.readAsText(file);
+                    presetUploadInput.value = '';
+                });
+            }
+        }
+
+        function renderAdvancedControls(group) {
+            const config = advancedGroupConfig[group];
+            if (!config || !advancedContainer) {
+                return;
+            }
+            currentAdvancedGroup = group;
+            advancedGroupSelect.value = currentAdvancedGroup;
+            const state = window.getAdvancedSettings(group) || { settings: {}, defaults: {}, enabled: false };
+            const defaults = state.defaults || {};
+            advancedValueDisplays = {};
+            advancedContainer.innerHTML = '';
+            if (advancedDescriptionNode) {
+                advancedDescriptionNode.textContent = config.description || '';
+                advancedDescriptionNode.classList.toggle('hidden', !config.description);
+            }
+            config.fields.forEach((field) => {
+                const initial = state.settings && Object.prototype.hasOwnProperty.call(state.settings, field.key)
+                    ? state.settings[field.key]
+                    : defaults[field.key];
+                const value = typeof initial === 'number' ? initial : defaults[field.key];
+                const row = buildAdvancedControlRow(field, value);
+                advancedContainer.appendChild(row);
+            });
+            const enabled = !!state.enabled;
+            if (advancedModeToggle) {
+                advancedModeToggle.checked = enabled;
+            }
+            setAdvancedControlsDisabled(!enabled);
+            syncAdvancedConstraints(group);
+            refreshPresetList(group);
+        }
+
+        function buildAdvancedControlRow(field, value) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'advanced-control-row';
+            const label = document.createElement('label');
+            label.className = 'advanced-control-label';
+            label.htmlFor = `advanced-${field.key}`;
+            label.textContent = field.label;
+
+            const valueDisplay = document.createElement('span');
+            valueDisplay.className = 'advanced-value-display';
+            valueDisplay.textContent = formatAdvancedValue(value, field);
+            label.appendChild(valueDisplay);
+
+            const input = document.createElement('input');
+            input.type = field.type === 'number' ? 'number' : 'range';
+            input.id = `advanced-${field.key}`;
+            input.dataset.key = field.key;
+            input.min = field.min;
+            input.max = field.max;
+            if (field.step !== undefined) {
+                input.step = field.step;
+            }
+            input.value = value;
+            input.addEventListener('input', () => {
+                const numeric = parseFloat(input.value);
+                valueDisplay.textContent = formatAdvancedValue(numeric, field);
+                window.updateAdvancedGroupSetting(currentAdvancedGroup, field.key, numeric);
+                advancedValueDisplays[field.key] = { element: valueDisplay, field };
+                syncAdvancedConstraints(currentAdvancedGroup);
+            });
+            advancedValueDisplays[field.key] = { element: valueDisplay, field };
+
+            wrapper.appendChild(label);
+            wrapper.appendChild(input);
+            if (field.description) {
+                const hint = document.createElement('small');
+                hint.className = 'advanced-hint';
+                hint.textContent = field.description;
+                wrapper.appendChild(hint);
+            }
+            return wrapper;
+        }
+
+        function formatAdvancedValue(value, field) {
+            if (typeof field.format === 'function') {
+                return field.format(value);
+            }
+            if (typeof value === 'number' && value % 1 !== 0) {
+                return value.toFixed(2);
+            }
+            return `${value}`;
+        }
+
+        function setAdvancedControlsDisabled(disabled) {
+            const disabledFlag = !!disabled;
+            if (advancedContainer) {
+                advancedContainer.querySelectorAll('input').forEach((node) => {
+                    node.disabled = disabledFlag;
+                });
+            }
+            if (advancedApplyButton) {
+                advancedApplyButton.disabled = disabledFlag;
+            }
+            if (advancedResetButton) {
+                advancedResetButton.disabled = disabledFlag;
+            }
+            if (presetSaveButton) {
+                presetSaveButton.disabled = disabledFlag;
+            }
+            if (presetDownloadButton) {
+                presetDownloadButton.disabled = disabledFlag;
+            }
+            if (presetUploadInput) {
+                presetUploadInput.disabled = disabledFlag;
+            }
+        }
+
+        function updateAdvancedValueDisplay(key, value) {
+            const record = advancedValueDisplays[key];
+            if (!record || !record.element) {
+                return;
+            }
+            record.element.textContent = formatAdvancedValue(value, record.field);
+        }
+
+        function syncAdvancedConstraints(group) {
+            if (!advancedContainer) {
+                return;
+            }
+            if (group === 'canonOverlay' || group === 'eternalOverlay') {
+                const minInput = advancedContainer.querySelector('input[data-key="minOffsetBeats"]');
+                const maxInput = advancedContainer.querySelector('input[data-key="maxOffsetBeats"]');
+                if (minInput && maxInput) {
+                    const minValue = parseInt(minInput.value, 10) || 1;
+                    const minForMax = Math.max(minValue + 1, parseInt(maxInput.min, 10) || minValue + 1);
+                    maxInput.min = minForMax;
+                    let maxValue = parseInt(maxInput.value, 10) || minForMax;
+                    if (maxValue <= minValue) {
+                        maxValue = minForMax;
+                        maxInput.value = String(maxValue);
+                        window.updateAdvancedGroupSetting(group, 'maxOffsetBeats', maxValue);
+                        updateAdvancedValueDisplay('maxOffsetBeats', maxValue);
+                    }
+                }
+            } else if (group === 'jukeboxLoop' || group === 'eternalLoop') {
+                const minLoopInput = advancedContainer.querySelector('input[data-key="minLoopBeats"]');
+                const maxSeqInput = advancedContainer.querySelector('input[data-key="maxSequentialBeats"]');
+                if (minLoopInput && maxSeqInput) {
+                    const minLoop = parseInt(minLoopInput.value, 10) || 4;
+                    const minSeq = Math.max(minLoop + 2, parseInt(maxSeqInput.min, 10) || (minLoop + 2));
+                    maxSeqInput.min = minSeq;
+                    let maxSeq = parseInt(maxSeqInput.value, 10) || minSeq;
+                    if (maxSeq <= minLoop) {
+                        maxSeq = minSeq;
+                        maxSeqInput.value = String(maxSeq);
+                        window.updateAdvancedGroupSetting(group, 'maxSequentialBeats', maxSeq);
+                        updateAdvancedValueDisplay('maxSequentialBeats', maxSeq);
+                    }
+                }
+            }
+        }
+
+        function refreshPresetList(group) {
+            if (!presetList) {
+                return;
+            }
+            presetList.innerHTML = '';
+            const presets = typeof window.getAdvancedPresets === 'function' ? window.getAdvancedPresets(group) : [];
+            if (!presets || !presets.length) {
+                const empty = document.createElement('div');
+                empty.className = 'preset-empty-state';
+                empty.textContent = 'No presets saved yet.';
+                presetList.appendChild(empty);
+                return;
+            }
+            presets.forEach((preset) => {
+                const row = document.createElement('div');
+                row.className = 'preset-item-row';
+                const name = document.createElement('span');
+                name.className = 'preset-item-name';
+                name.textContent = preset.name;
+                const actions = document.createElement('div');
+                actions.className = 'preset-item-actions';
+                const applyBtn = document.createElement('button');
+                applyBtn.type = 'button';
+                applyBtn.className = 'viz-button ghost';
+                applyBtn.textContent = 'Apply';
+                applyBtn.addEventListener('click', () => {
+                    window.loadAdvancedPreset(group, preset.id);
+                    renderAdvancedControls(group);
+                });
+                const deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
+                deleteBtn.className = 'viz-button ghost';
+                deleteBtn.textContent = 'Delete';
+                deleteBtn.addEventListener('click', () => {
+                    window.deleteAdvancedPreset(group, preset.id);
+                    refreshPresetList(group);
+                });
+                actions.appendChild(applyBtn);
+                actions.appendChild(deleteBtn);
+                row.appendChild(name);
+                row.appendChild(actions);
+                presetList.appendChild(row);
+            });
+        }
 
         // helper to clear params when browser back/forward is used
         window.addEventListener('popstate', () => {
