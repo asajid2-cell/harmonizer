@@ -1,4 +1,21 @@
 "use strict";
+
+function debounce(fn, wait) {
+    var delay = (typeof wait === "number" && wait >= 0) ? wait : 60;
+    var timerId = null;
+    return function debounced() {
+        var context = this;
+        var args = arguments;
+        if (timerId !== null) {
+            clearTimeout(timerId);
+        }
+        timerId = setTimeout(function invoke() {
+            timerId = null;
+            fn.apply(context, args);
+        }, delay);
+    };
+}
+
 var remixer = null;
 var driver = null;
 var mode = "canon";
@@ -78,6 +95,21 @@ var advancedEnabled = {
     eternalLoop: false
 };
 
+function createLiveAdvancedEntry(group) {
+    return {
+        enabled: !!advancedEnabled[group],
+        settings: advancedSettings[group],
+        defaults: cloneAdvancedDefaults(group)
+    };
+}
+
+var LIVE_ADVANCED_STATE = {
+    canonOverlay: createLiveAdvancedEntry("canonOverlay"),
+    eternalOverlay: createLiveAdvancedEntry("eternalOverlay"),
+    jukeboxLoop: createLiveAdvancedEntry("jukeboxLoop"),
+    eternalLoop: createLiveAdvancedEntry("eternalLoop")
+};
+
 var eternalAdvancedEnabled = false;
 
 var advancedPresets = {
@@ -88,6 +120,75 @@ var advancedPresets = {
 };
 
 var queuedAdvancedApplyTimers = Object.create(null);
+
+function getLiveGroupState(group) {
+    return LIVE_ADVANCED_STATE[group] || null;
+}
+
+function recomputeLoopGraphForMode(modeName) {
+    if (!modeName) {
+        return;
+    }
+    var normalized = modeName === "eternal" ? "eternal" : "jukebox";
+    if (mode !== normalized) {
+        return;
+    }
+    var loopSettings = getLoopSettingsForMode(normalized);
+    if (driver && typeof driver.recomputeLoopGraph === "function") {
+        driver.recomputeLoopGraph(loopSettings);
+    } else {
+        rebuildDriverForCurrentMode(true);
+    }
+}
+
+var scheduleCanonGraphRebuild = debounce(function(reason) {
+    if (mode !== "canon" || !canonAdvancedEnabled || !masterQs || !masterQs.length) {
+        return;
+    }
+    regenerateCanonMapping({ reason: reason || "live-update" });
+}, 120);
+
+var scheduleEternalOverlayRecalc = debounce(function(reason) {
+    if (mode !== "eternal" || !isAdvancedGroupEnabled("eternalOverlay")) {
+        return;
+    }
+    regenerateEternalOverlay({ reason: reason || "live-update" });
+}, 150);
+
+var scheduleJukeboxLoopRecalc = debounce(function() {
+    recomputeLoopGraphForMode("jukebox");
+}, 150);
+
+var scheduleEternalLoopRecalc = debounce(function() {
+    recomputeLoopGraphForMode("eternal");
+}, 150);
+
+function applyLoopFieldToDriver(fieldKey, value) {
+    if (!driver) {
+        return false;
+    }
+    if (fieldKey === "minLoopBeats" && typeof driver.setMinLoopBeats === "function") {
+        driver.setMinLoopBeats(value);
+        return true;
+    }
+    if (fieldKey === "maxSequentialBeats" && typeof driver.setMaxSequentialBeats === "function") {
+        driver.setMaxSequentialBeats(value);
+        return true;
+    }
+    if (fieldKey === "loopThreshold" && typeof driver.setLoopSimilarityThreshold === "function") {
+        driver.setLoopSimilarityThreshold(value);
+        return true;
+    }
+    if (fieldKey === "sectionBias" && typeof driver.setLoopSectionBias === "function") {
+        driver.setLoopSectionBias(value);
+        return true;
+    }
+    if (fieldKey === "jumpVariance" && typeof driver.setLoopJumpVariance === "function") {
+        driver.setLoopJumpVariance(value);
+        return true;
+    }
+    return false;
+}
 
 function cloneAdvancedState(group) {
     if (!advancedSettings[group]) {
@@ -108,17 +209,26 @@ function isAdvancedGroupEnabled(group) {
 }
 
 function setAdvancedGroupEnabledFlag(group, enabled) {
-    advancedEnabled[group] = !!enabled;
+    var normalized = !!enabled;
+    advancedEnabled[group] = normalized;
+    if (LIVE_ADVANCED_STATE[group]) {
+        LIVE_ADVANCED_STATE[group].enabled = normalized;
+    }
     if (group === "canonOverlay") {
-        canonAdvancedEnabled = advancedEnabled[group];
+        canonAdvancedEnabled = normalized;
     } else if (group === "eternalOverlay") {
-        eternalAdvancedEnabled = advancedEnabled[group];
+        eternalAdvancedEnabled = normalized;
     }
 }
 
 function ensureAdvancedGroupSettings(group) {
     if (!advancedSettings[group]) {
         advancedSettings[group] = cloneAdvancedDefaults(group);
+        if (LIVE_ADVANCED_STATE[group]) {
+            LIVE_ADVANCED_STATE[group].settings = advancedSettings[group];
+        } else {
+            LIVE_ADVANCED_STATE[group] = createLiveAdvancedEntry(group);
+        }
     }
     return advancedSettings[group];
 }
@@ -131,7 +241,18 @@ function updateAdvancedGroupSetting(group, key, value) {
 }
 
 function resetAdvancedGroupSettings(group) {
-    advancedSettings[group] = cloneAdvancedDefaults(group);
+    var defaults = cloneAdvancedDefaults(group);
+    advancedSettings[group] = cloneSettings(defaults);
+    if (LIVE_ADVANCED_STATE[group]) {
+        LIVE_ADVANCED_STATE[group].settings = advancedSettings[group];
+        LIVE_ADVANCED_STATE[group].defaults = defaults;
+    } else {
+        LIVE_ADVANCED_STATE[group] = {
+            enabled: !!advancedEnabled[group],
+            settings: advancedSettings[group],
+            defaults: defaults
+        };
+    }
     return cloneAdvancedState(group);
 }
 
@@ -847,7 +968,7 @@ function updateCanonSetting(key, value) {
         canonSettings[key] = value;
     }
     if (mode === "canon" && masterQs && masterQs.length) {
-        regenerateCanonMapping();
+        scheduleCanonGraphRebuild("setting");
     }
 }
 
@@ -869,10 +990,20 @@ if (typeof window !== "undefined") {
     window.isEternalAdvancedEnabled = function() { return eternalAdvancedEnabled; };
     window.getAdvancedDefaults = function(group) { return cloneAdvancedDefaults(group); };
     window.getAdvancedSettings = function(group) {
+        var state = getLiveGroupState(group);
+        if (!state) {
+            return {
+                enabled: isAdvancedGroupEnabled(group),
+                settings: cloneAdvancedState(group),
+                defaults: cloneAdvancedDefaults(group)
+            };
+        }
+        var settingsSnapshot = state.settings ? cloneSettings(state.settings) : cloneAdvancedState(group);
+        var defaultsSnapshot = state.defaults ? cloneSettings(state.defaults) : cloneAdvancedDefaults(group);
         return {
-            enabled: isAdvancedGroupEnabled(group),
-            settings: cloneAdvancedState(group),
-            defaults: cloneAdvancedDefaults(group)
+            enabled: !!state.enabled,
+            settings: settingsSnapshot,
+            defaults: defaultsSnapshot
         };
     };
     window.setAdvancedGroupEnabled = function(group, enabled) {
@@ -889,8 +1020,10 @@ if (typeof window !== "undefined") {
             queuedAdvancedApplyTimers[group] = null;
         }
         setAdvancedGroupEnabledFlag(group, enabled);
-        if ((group === "jukeboxLoop" && mode === "jukebox") || (group === "eternalLoop" && mode === "eternal")) {
-            rebuildDriverForCurrentMode(true);
+        if (group === "jukeboxLoop" && mode === "jukebox") {
+            recomputeLoopGraphForMode("jukebox");
+        } else if (group === "eternalLoop" && mode === "eternal") {
+            recomputeLoopGraphForMode("eternal");
         }
     };
     window.isAdvancedGroupEnabled = function(group) { return isAdvancedGroupEnabled(group); };
@@ -900,8 +1033,10 @@ if (typeof window !== "undefined") {
             updateCanonSetting(key, value);
             return;
         }
-        if (group === "eternalOverlay" && mode === "eternal" && eternalAdvancedEnabled) {
-            regenerateEternalOverlay({ reason: "ui" });
+        if (group === "eternalOverlay") {
+            if (mode === "eternal" && eternalAdvancedEnabled) {
+                scheduleEternalOverlayRecalc("ui");
+            }
             return;
         }
         if (!isAdvancedGroupEnabled(group)) {
@@ -926,8 +1061,10 @@ if (typeof window !== "undefined") {
             regenerateCanonMapping({ reason: "reset" });
         } else if (group === "eternalOverlay" && mode === "eternal") {
             regenerateEternalOverlay({ reason: "reset" });
-        } else if ((group === "jukeboxLoop" && mode === "jukebox") || (group === "eternalLoop" && mode === "eternal")) {
-            rebuildDriverForCurrentMode(true);
+        } else if (group === "jukeboxLoop" && mode === "jukebox") {
+            recomputeLoopGraphForMode("jukebox");
+        } else if (group === "eternalLoop" && mode === "eternal") {
+            recomputeLoopGraphForMode("eternal");
         }
         return snapshot;
     };
@@ -936,46 +1073,55 @@ if (typeof window !== "undefined") {
             regenerateCanonMapping(Object.assign({ reason: "apply" }, options));
         } else if (group === "eternalOverlay") {
             regenerateEternalOverlay(Object.assign({ reason: "apply" }, options));
-        } else if ((group === "jukeboxLoop" && mode === "jukebox") || (group === "eternalLoop" && mode === "eternal")) {
-            rebuildDriverForCurrentMode(true);
+        } else if (group === "jukeboxLoop" && mode === "jukebox") {
+            recomputeLoopGraphForMode("jukebox");
+        } else if (group === "eternalLoop" && mode === "eternal") {
+            recomputeLoopGraphForMode("eternal");
         }
     };
     window.applyImmediateAdvancedSetting = function(group, key, value) {
-        var numericValue = parseFloat(value);
-        if (!group || key === undefined || isNaN(numericValue)) {
+        if (!group || key === undefined) {
+            return;
+        }
+        var numericValue = (typeof value === "number") ? value : parseFloat(value);
+        if (!isFinite(numericValue)) {
             return;
         }
 
-        if (typeof window.isAdvancedGroupEnabled === "function" && typeof window.setAdvancedGroupEnabled === "function") {
-            if (!window.isAdvancedGroupEnabled(group)) {
-                window.setAdvancedGroupEnabled(group, true);
-            }
-        } else {
-            setAdvancedGroupEnabledFlag(group, true);
+        var isEnabledFn = (typeof window.isAdvancedGroupEnabled === "function") ? window.isAdvancedGroupEnabled : isAdvancedGroupEnabled;
+        var setEnabledFn = (typeof window.setAdvancedGroupEnabled === "function") ? window.setAdvancedGroupEnabled : setAdvancedGroupEnabledFlag;
+        if (!isEnabledFn(group)) {
+            setEnabledFn(group, true);
         }
 
         updateAdvancedGroupSetting(group, key, numericValue);
 
+        var handled = false;
         if (group === "canonOverlay") {
             if (!canonAdvancedEnabled) {
                 setCanonAdvancedEnabled(true);
             }
             updateCanonSetting(key, numericValue);
+            scheduleCanonGraphRebuild("slider");
+            handled = true;
         } else if (group === "eternalOverlay") {
             if (!eternalAdvancedEnabled) {
                 setEternalAdvancedEnabled(true);
             }
-            regenerateEternalOverlay({ reason: "slider" });
+            scheduleEternalOverlayRecalc("slider");
+            handled = true;
         } else if (group === "jukeboxLoop") {
-            ensureAdvancedGroupSettings("jukeboxLoop")[key] = numericValue;
-            if (mode === "jukebox") {
-                rebuildDriverForCurrentMode(true);
-            }
+            handled = true;
+            applyLoopFieldToDriver(key, numericValue);
+            scheduleJukeboxLoopRecalc();
         } else if (group === "eternalLoop") {
-            ensureAdvancedGroupSettings("eternalLoop")[key] = numericValue;
-            if (mode === "eternal") {
-                rebuildDriverForCurrentMode(true);
-            }
+            handled = true;
+            applyLoopFieldToDriver(key, numericValue);
+            scheduleEternalLoopRecalc();
+        }
+
+        if (!handled && typeof window.applyAdvancedGroup === "function") {
+            window.applyAdvancedGroup(group, { source: "immediate" });
         }
     };
     window.getAdvancedPresets = function(group) {
@@ -993,6 +1139,11 @@ if (typeof window !== "undefined") {
             return null;
         }
         advancedSettings[group] = cloneSettings(preset.settings);
+        if (LIVE_ADVANCED_STATE[group]) {
+            LIVE_ADVANCED_STATE[group].settings = advancedSettings[group];
+        } else {
+            LIVE_ADVANCED_STATE[group] = createLiveAdvancedEntry(group);
+        }
         if (group === "canonOverlay") {
             canonSettings = ensureAdvancedGroupSettings("canonOverlay");
         }
@@ -1000,8 +1151,10 @@ if (typeof window !== "undefined") {
             regenerateCanonMapping({ reason: "preset" });
         } else if (group === "eternalOverlay" && mode === "eternal") {
             regenerateEternalOverlay({ reason: "preset" });
-        } else if ((group === "jukeboxLoop" && mode === "jukebox") || (group === "eternalLoop" && mode === "eternal")) {
-            rebuildDriverForCurrentMode(true);
+        } else if (group === "jukeboxLoop" && mode === "jukebox") {
+            recomputeLoopGraphForMode("jukebox");
+        } else if (group === "eternalLoop" && mode === "eternal") {
+            recomputeLoopGraphForMode("eternal");
         }
         return cloneSettings(preset.settings);
     };
@@ -2463,11 +2616,106 @@ function createJukeboxDriver(player, options) {
 
     var sectionBias = clamp01(options.sectionBias !== undefined ? options.sectionBias : 0.6);
     var jumpVariance = clamp01(options.jumpVariance !== undefined ? options.jumpVariance : 0.4);
-    var sameSectionBonusBase = 0.08 + sectionBias * 0.42;
-    var crossSectionBonusBase = 0.08 + (1 - sectionBias) * 0.28;
-    var recentPenaltyScale = (1 - sectionBias) * 0.18;
-    var weightJitterStrength = jumpVariance * 0.3;
-    var spanScaleBase = 1.0 + (1 - jumpVariance) * 0.8;
+    var sameSectionBonusBase;
+    var crossSectionBonusBase;
+    var recentPenaltyScale;
+    var weightJitterStrength;
+    var spanScaleBase;
+
+    function recalcLoopWeightParams() {
+        sameSectionBonusBase = 0.08 + sectionBias * 0.42;
+        crossSectionBonusBase = 0.08 + (1 - sectionBias) * 0.28;
+        recentPenaltyScale = (1 - sectionBias) * 0.18;
+        weightJitterStrength = jumpVariance * 0.3;
+        spanScaleBase = 1.0 + (1 - jumpVariance) * 0.8;
+    }
+
+    recalcLoopWeightParams();
+
+    function updateMinLoopBeats(value, opts) {
+        var num = coerceNumber(value);
+        if (num === null) {
+            return false;
+        }
+        num = Math.max(4, Math.round(num));
+        if (num === minLoopBeats) {
+            return false;
+        }
+        minLoopBeats = num;
+        if (maxSequentialBeats <= minLoopBeats) {
+            maxSequentialBeats = minLoopBeats + 2;
+        }
+        if (!opts || opts.skipRebuild !== true) {
+            rebuildLoopChoices();
+        }
+        return true;
+    }
+
+    function updateMaxSequentialBeats(value, opts) {
+        var num = coerceNumber(value);
+        if (num === null) {
+            return false;
+        }
+        num = Math.max(minLoopBeats + 2, Math.round(num));
+        if (num === maxSequentialBeats) {
+            return false;
+        }
+        maxSequentialBeats = num;
+        if (!opts || opts.skipReschedule !== true) {
+            scheduleNextJump(true);
+        }
+        return true;
+    }
+
+    function updateLoopThreshold(value, opts) {
+        var num = coerceNumber(value);
+        if (num === null) {
+            return false;
+        }
+        num = Math.max(0.05, Math.min(0.99, num));
+        if (num === loopThreshold) {
+            return false;
+        }
+        loopThreshold = num;
+        if (!opts || opts.skipRebuild !== true) {
+            rebuildLoopChoices();
+        }
+        return true;
+    }
+
+    function updateSectionBias(value, opts) {
+        var num = coerceNumber(value);
+        if (num === null) {
+            return false;
+        }
+        num = clamp01(num);
+        if (num === sectionBias) {
+            return false;
+        }
+        sectionBias = num;
+        recalcLoopWeightParams();
+        if (!opts || opts.skipReschedule !== true) {
+            scheduleNextJump(true);
+        }
+        return true;
+    }
+
+    function updateJumpVariance(value, opts) {
+        var num = coerceNumber(value);
+        if (num === null) {
+            return false;
+        }
+        num = clamp01(num);
+        if (num === jumpVariance) {
+            return false;
+        }
+        jumpVariance = num;
+        recalcLoopWeightParams();
+        if (!opts || opts.skipReschedule !== true) {
+            scheduleNextJump(true);
+        }
+        return true;
+    }
 
     var loopChoices = [];
     var loopGraph = {};
@@ -2909,6 +3157,67 @@ function createJukeboxDriver(player, options) {
             process();
         },
         player: player,
+
+        setMinLoopBeats: function(value) {
+            updateMinLoopBeats(value);
+        },
+
+        setMaxSequentialBeats: function(value) {
+            updateMaxSequentialBeats(value);
+        },
+
+        setLoopSimilarityThreshold: function(value) {
+            updateLoopThreshold(value);
+        },
+
+        setLoopSectionBias: function(value) {
+            updateSectionBias(value);
+        },
+
+        setLoopJumpVariance: function(value) {
+            updateJumpVariance(value);
+        },
+
+        recomputeLoopGraph: function(newSettings) {
+            if (!newSettings || typeof newSettings !== "object") {
+                rebuildLoopChoices();
+                return;
+            }
+            var needsRebuild = false;
+            var needsReschedule = false;
+            if (Object.prototype.hasOwnProperty.call(newSettings, "minLoopBeats")) {
+                if (updateMinLoopBeats(newSettings.minLoopBeats, { skipRebuild: true })) {
+                    needsRebuild = true;
+                }
+            }
+            if (Object.prototype.hasOwnProperty.call(newSettings, "maxSequentialBeats")) {
+                if (updateMaxSequentialBeats(newSettings.maxSequentialBeats, { skipReschedule: true })) {
+                    needsReschedule = true;
+                }
+            }
+            if (Object.prototype.hasOwnProperty.call(newSettings, "loopThreshold")) {
+                if (updateLoopThreshold(newSettings.loopThreshold, { skipRebuild: true })) {
+                    needsRebuild = true;
+                }
+            }
+            if (Object.prototype.hasOwnProperty.call(newSettings, "sectionBias")) {
+                if (updateSectionBias(newSettings.sectionBias, { skipReschedule: true })) {
+                    needsReschedule = true;
+                }
+            }
+            if (Object.prototype.hasOwnProperty.call(newSettings, "jumpVariance")) {
+                if (updateJumpVariance(newSettings.jumpVariance, { skipReschedule: true })) {
+                    needsReschedule = true;
+                }
+            }
+            if (needsRebuild) {
+                rebuildLoopChoices();
+            } else if (needsReschedule) {
+                scheduleNextJump(true);
+            } else {
+                rebuildLoopChoices();
+            }
+        },
 
         setNextQ: function(q) {
             currentIndex = q.which;
