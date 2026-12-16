@@ -582,7 +582,7 @@ body.state-home .viz-mode-switch {
     border-radius: 18px;
     background-image:
         linear-gradient(140deg, rgba(2, 3, 12, 0.95), rgba(10, 2, 18, 0.75)),
-        url('/Various%20Artists%20-%20Internet%20Discotheque/cover.jpg');
+        url('/assets/cover.jpg');
     background-size: cover;
     background-position: center;
     border: 1px solid rgba(var(--color-cyan-rgb), 0.25);
