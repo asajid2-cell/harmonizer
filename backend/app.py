@@ -4034,8 +4034,6 @@ def _download_spotify(url: str, track_id: str, user_id: Optional[str] = None) ->
 
         # Initialize spotdl - it uses environment credentials or default public ones
         spotdl = Spotdl(
-            client_id="5f573c9620494bae87890c0f08a60293",  # Public client ID
-            client_secret=os.environ.get("SPOTIFY_CLIENT_SECRET", ""),  # Public client secret
             user_auth=False,
             headless=True,
             downloader_settings=downloader_settings if downloader_settings else None,
@@ -4222,8 +4220,6 @@ def _smart_download_with_fallback(url: str, track_id: str, user_id: Optional[str
                 print(f"[Smart Download] Searching Spotify for: {search_query}", flush=True)
 
                 spotdl = Spotdl(
-                    client_id="5f573c9620494bae87890c0f08a60293",
-                    client_secret=os.environ.get("SPOTIFY_CLIENT_SECRET", ""),
                     user_auth=False,
                     headless=True,
                 )

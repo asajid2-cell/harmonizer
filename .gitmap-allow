@@ -1,0 +1,2 @@
+# False positive: console.error message text contains "password:'," (not a credential assignment).
+hardcoded-secret-literal:frontend/js/ourspace-auth.js:6894a48f2f1b
