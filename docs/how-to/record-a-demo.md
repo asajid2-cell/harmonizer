@@ -16,7 +16,6 @@ Use this guide to capture public screenshots or a short demo video without leaki
 | Homepage screenshot | `/` | Internet Discotheque launcher loaded | no local path or account name visible |
 | Harmonizer screenshot | `/musiclab` | visualizer loaded with demo audio | audio metadata is approved for public view |
 | OurSpace screenshot | `/ourspace.html` | sample profile only | no real user data or private media |
-| CodeSniff screenshot | CodeSniff UI | sample indexed repository | no private repository paths or tokens |
 
 ## Record A Short Walkthrough
 
@@ -26,7 +25,6 @@ Target length: 60 to 90 seconds.
 2. Open Harmonizer and show the audio visualizer.
 3. Open OurSpace and show a sample profile.
 4. Open Eldrichify if local model checkpoints are configured.
-5. Open CodeSniff if the FastAPI service is running.
 
 ## Before Publishing
 
@@ -35,7 +33,6 @@ Check the recording for:
 - browser tabs or bookmarks;
 - terminal prompts with local usernames;
 - `.env` values or API keys;
-- private media;
-- generated Playwright artifact folders.
+- private media.
 
 Do not commit raw capture folders. Keep only selected public assets under a documented `docs/assets/` path if they are needed.

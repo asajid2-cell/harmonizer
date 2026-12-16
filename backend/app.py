@@ -1408,9 +1408,6 @@ _EXPENSIVE_POST_LIMITS = {
     "/api/autocrooner/train": (int(os.environ.get("HARMONIZER_AUTOCROONER_RATE_LIMIT", "4")), 3600),
     "/api/autocrooner/style-transfer/train": (int(os.environ.get("HARMONIZER_AUTOCROONER_RATE_LIMIT", "4")), 3600),
 }
-_EXPENSIVE_POST_PREFIX_LIMITS = {
-    "/api/codesniff/": (int(os.environ.get("HARMONIZER_CODESNIFF_RATE_LIMIT", "20")), 3600),
-}
 # The archive's /corpus/search is ungated upstream and fans out to three providers per call,
 # so the proxy has to own the limit when the page is public.
 _EXPENSIVE_GET_LIMITS = {
@@ -1432,7 +1429,6 @@ def _audit_security_event(event: str):
 def _rate_limit_error(limit_key: str):
     max_hits, window_seconds = (
         _EXPENSIVE_POST_LIMITS.get(limit_key)
-        or _EXPENSIVE_POST_PREFIX_LIMITS.get(limit_key)
         or _EXPENSIVE_GET_LIMITS[limit_key]
     )
     now = time.time()
@@ -1458,9 +1454,6 @@ def _rate_limit_key_for_request() -> Optional[str]:
         return None
     if request.path in _EXPENSIVE_POST_LIMITS:
         return request.path
-    for prefix in _EXPENSIVE_POST_PREFIX_LIMITS:
-        if request.path.startswith(prefix):
-            return prefix
     return None
 
 
@@ -3505,107 +3498,6 @@ def venpod_files(filename: str = "venpod.js"):
         mimetype = 'application/javascript'
 
     return send_from_directory(VENPOD_DIR, filename, mimetype=mimetype)
-
-
-# ===== CodeSniff Routes =====
-CODESNIFF_APP_DIR = FRONTEND_DIR / "codesniff-app"
-CODESNIFF_BACKEND_URL = os.environ.get("CODESNIFF_BACKEND_URL", "http://localhost:8000")
-
-
-@app.route("/codesniff-app/")
-@app.route("/codesniff-app/<path:filename>")
-def codesniff_app(filename: str = "index.html"):
-    """Serve the built CodeSniff React app."""
-    if not CODESNIFF_APP_DIR.exists():
-        abort(404, "CodeSniff app not built. Run 'npm run build' in codesniff/frontend")
-
-    # Handle SPA routing - serve index.html for non-file routes
-    target = CODESNIFF_APP_DIR / filename
-    if not target.exists() or target.is_dir():
-        return send_from_directory(CODESNIFF_APP_DIR, "index.html")
-
-    return send_from_directory(CODESNIFF_APP_DIR, filename)
-
-
-@app.route("/api/codesniff/<path:endpoint>", methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"])
-def codesniff_api_proxy(endpoint: str):
-    """Proxy API requests to the CodeSniff FastAPI backend."""
-    import requests as req
-
-    # Handle CORS preflight
-    if request.method == "OPTIONS":
-        response = jsonify({})
-        return _apply_allowed_cors_headers(response, methods="GET,POST,PUT,DELETE,OPTIONS")
-
-    # Build the target URL
-    target_url = f"{CODESNIFF_BACKEND_URL}/api/{endpoint}"
-
-    # Forward query string
-    if request.query_string:
-        target_url += f"?{request.query_string.decode()}"
-
-    try:
-        # Forward the request
-        headers = {key: value for key, value in request.headers if key.lower() != 'host'}
-
-        if request.content_type and 'multipart/form-data' in request.content_type:
-            # Handle file uploads - support multiple files with same key
-            files_list = []
-            for key in request.files:
-                for f in request.files.getlist(key):
-                    f.stream.seek(0)
-                    files_list.append((key, (f.filename, f.stream.read(), f.content_type)))
-
-            # Convert headers to dict, excluding content-type
-            clean_headers = dict(headers)
-            clean_headers.pop('Content-Type', None)
-            clean_headers.pop('content-type', None)
-
-            resp = req.request(
-                method=request.method,
-                url=target_url,
-                files=files_list,
-                data=request.form.to_dict(flat=False),
-                headers=clean_headers,
-                timeout=300
-            )
-        else:
-            # Use longer timeout for GitHub indexing
-            timeout = 600 if 'index/github' in endpoint else 60
-
-            resp = req.request(
-                method=request.method,
-                url=target_url,
-                headers=headers,
-                data=request.get_data(),
-                timeout=timeout
-            )
-
-        # Return the response
-        response = app.response_class(
-            response=resp.content,
-            status=resp.status_code,
-            mimetype=resp.headers.get('content-type', 'application/json')
-        )
-
-        # Copy relevant headers
-        for header in ['content-disposition']:
-            if header in resp.headers:
-                response.headers[header] = resp.headers[header]
-
-        return response
-
-    except req.exceptions.ConnectionError:
-        return jsonify({
-            "error": "CodeSniff backend is not running. Start it with: cd codesniff/backend && uvicorn app.main:app --port 8000"
-        }), 503
-    except req.exceptions.Timeout:
-        return jsonify({"error": "Request to CodeSniff backend timed out"}), 504
-    except Exception as e:
-        import traceback
-        print(f"[CodeSniff Proxy Error] {str(e)}", flush=True)
-        print(traceback.format_exc(), flush=True)
-        return jsonify({"error": f"Proxy error: {str(e)}"}), 502
 
 
 @app.route("/media/<path:filename>")

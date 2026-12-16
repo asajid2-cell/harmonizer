@@ -10,8 +10,6 @@ Install:
 - `ffmpeg`
 - Docker and Docker Compose, if you want the containerized stack
 
-Node.js is only needed when you work on CodeSniff front-end code.
-
 ## 2. Create Local Configuration
 
 From the repository root:

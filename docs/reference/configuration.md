@@ -19,8 +19,6 @@ This page lists public configuration knobs and runtime paths. Values belong in a
 | `GEMINI_API_KEY` | blank | Talk to Disco-teque | Gemini-backed chat. |
 | `GEMINI_MODEL` | app default | Talk to Disco-teque | Optional Gemini model override. |
 | `GROQ_API_KEY` | blank | Talk to Disco-teque | Groq-backed chat. |
-| `CODESNIFF_BACKEND_URL` | `http://localhost:8000` | Flask proxy | CodeSniff API target. |
-| `CODESCOPE_STORAGE_DIR` | service default | CodeSniff | Vector index and metadata storage. |
 | `RL_POLICY_MODE` | app default | RL playback policy | Selects baseline, auto, or RL-assisted behavior where supported. |
 | `RL_POLICY_EPS` | app default | RL playback policy | Exploration rate for local policy experiments. |
 | `RL_LABELER_TOKEN` | blank | RL labeler | Optional labeler protection for deployments that require it. |
@@ -33,8 +31,6 @@ This page lists public configuration knobs and runtime paths. Values belong in a
 | `backend/data/` | no | Analysis caches, RL data, and local app state. |
 | `backend/ourspace_data/` | no | OurSpace SQLite database and uploaded profile media. |
 | `audiobooks/` | no | Local Night Library audiobook files mounted into Docker. |
-| `codesniff/backend/storage/` | no | CodeSniff indexes and metadata. |
-| `playwright-code/artifacts/` | no | Screenshots and local test output. |
 | `frontend/assets/audio/` | git submodule | Internet Discotheque songs (`harmonizer-assets`). |
 | `venpod/emsdk/` | no | Optional local Emscripten SDK install. |
 
@@ -45,5 +41,4 @@ This page lists public configuration knobs and runtime paths. Values belong in a
 | `python -m compileall backend` | Checks Python syntax for the Flask backend. |
 | `node --check frontend/js/eldrichify.js` | Checks JavaScript syntax for the Eldrichify client script. |
 | `docker compose config` | Validates Docker Compose configuration when Docker is installed. |
-| `python -m pytest` from `codesniff/backend` | Runs CodeSniff backend tests when dependencies are installed. |
 | `git submodule status --recursive` | Confirms no broken submodule pointers are present. |

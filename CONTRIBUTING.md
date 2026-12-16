@@ -18,13 +18,6 @@ node --check frontend/js/eldrichify.js
 docker compose config
 ```
 
-For CodeSniff backend work:
-
-```bash
-cd codesniff/backend
-python -m pytest
-```
-
 ## Documentation
 
 Use the Diataxis layout:
@@ -44,8 +37,7 @@ Avoid private planning notes, generated audit logs, and one-off implementation d
 - browser cookies;
 - model checkpoints;
 - dependency folders;
-- build outputs;
-- raw Playwright screenshots, traces, or reports.
+- build outputs.
 
 ## Pull Request Notes
 

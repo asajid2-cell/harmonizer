@@ -14,7 +14,6 @@ backend/backups
 uploads
 data
 audiobooks
-playwright-code
 rl_models
 *.tar.gz
 *.tgz

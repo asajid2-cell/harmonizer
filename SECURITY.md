@@ -23,7 +23,6 @@ Do not commit:
 - generated analysis data;
 - browser cookies;
 - model checkpoints;
-- local SDK installs;
-- generated Playwright artifacts.
+- local SDK installs.
 
 The public tree is designed so these paths are ignored by default.
