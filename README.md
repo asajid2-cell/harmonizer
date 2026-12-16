@@ -46,6 +46,10 @@ cp .env.example .env          # set SECRET_KEY; leave optional keys blank
 docker compose up --build     # → http://localhost:5000
 ```
 
+The Internet Discotheque songs are a private submodule at `frontend/assets/audio`
+(`asajid2-cell/harmonizer-assets`). Clone with `--recurse-submodules` or run
+`git submodule update --init` before building.
+
 ---
 
 *Everything below is engineering detail.*

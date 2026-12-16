@@ -1,0 +1,3 @@
+[submodule "frontend/assets/audio"]
+	path = frontend/assets/audio
+	url = https://github.com/asajid2-cell/harmonizer-assets.git
