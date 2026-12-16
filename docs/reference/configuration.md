@@ -35,7 +35,7 @@ This page lists public configuration knobs and runtime paths. Values belong in a
 | `audiobooks/` | no | Local Night Library audiobook files mounted into Docker. |
 | `codesniff/backend/storage/` | no | CodeSniff indexes and metadata. |
 | `playwright-code/artifacts/` | no | Screenshots and local test output. |
-| `frontend/assets/audio/` | yes | Curated demo audio assets. |
+| `frontend/assets/audio/` | git submodule | Internet Discotheque songs (`harmonizer-assets`). |
 | `venpod/emsdk/` | no | Optional local Emscripten SDK install. |
 
 ## Validation Commands

@@ -5,7 +5,7 @@ Use this checklist before trusting an RL-assisted jump policy during local playb
 ## 1. Generate Snippets
 
 ```bash
-make rl-snippets
+python -m backend.rl.generate_snippets --limit 25 --pre 2.0 --post 3.0
 ```
 
 Expected result:
@@ -31,7 +31,7 @@ Expected result:
 ## 3. Train The Local Policy
 
 ```bash
-make rl-train
+python -m backend.rl.train_model
 ```
 
 Expected result:

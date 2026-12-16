@@ -42,9 +42,9 @@ Do not commit this directory.
 
 | Command | Purpose |
 | --- | --- |
-| `make rl-snippets` | Generate snippet candidates for labeling. |
-| `make rl-train` | Train or update the local jump policy model. |
-| `make rl-telemetry` | Inspect local policy and label telemetry. |
+| `python -m backend.rl.generate_snippets --limit 25 --pre 2.0 --post 3.0` | Generate snippet candidates for labeling. |
+| `python -m backend.rl.train_model` | Train or update the local jump policy model. |
+| `python -m backend.rl.show_telemetry` | Inspect local policy and label telemetry. |
 
 ## Browser Toggle
 
