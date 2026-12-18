@@ -519,7 +519,7 @@ def _extract_group_enabled(settings: dict, group: str) -> bool:
     return True
 
 
-def _coerce_float(value, default: float, low: float, high: float) -> float:
+def _clamp_float(value, default: float, low: float, high: float) -> float:
     try:
         parsed = float(value)
     except Exception:
@@ -623,8 +623,8 @@ def _write_linear_or_canon_render(
         overlay_settings = _extract_group_settings(settings, overlay_group)
         min_offset = _coerce_int(overlay_settings.get("minOffsetBeats"), 8, 1, max(1, len(beat_seconds) - 1))
         max_offset = _coerce_int(overlay_settings.get("maxOffsetBeats"), 64, min_offset, max(min_offset, len(beat_seconds) - 1))
-        density = _coerce_float(overlay_settings.get("density"), float(max(1, voice_count - 1)), 0.5, 8.0)
-        variation = _coerce_float(overlay_settings.get("variation"), 1.0, 0.0, 8.0)
+        density = _clamp_float(overlay_settings.get("density"), float(max(1, voice_count - 1)), 0.5, 8.0)
+        variation = _clamp_float(overlay_settings.get("variation"), 1.0, 0.0, 8.0)
         global_offsets = analysis.get("global_voice_offsets") or []
         canon_candidates = analysis.get("canon_candidates") or []
         alignment = analysis.get("canon_alignment") or {}
@@ -802,7 +802,7 @@ def _write_jukebox_render(
     min_loop_beats = _coerce_int(loop_settings.get("minLoopBeats"), 24, 8, 128)
     max_sequential = _coerce_int(loop_settings.get("maxSequentialBeats"), 56, min_loop_beats + 4, 192)
     route_length = _coerce_int(loop_settings.get("routeLength"), 8, 4, 32)
-    jump_temperature = _coerce_float(loop_settings.get("jumpTemperature"), 0.25, 0.05, 0.8)
+    jump_temperature = _clamp_float(loop_settings.get("jumpTemperature"), 0.25, 0.05, 0.8)
     candidate_map = _build_candidate_map(analysis, mode)
     rng = random.Random(seed)
     current = 0

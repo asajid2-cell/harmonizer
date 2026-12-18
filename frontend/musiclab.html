@@ -1636,6 +1636,10 @@ jgs   `-=========-`()
                 status.textContent = 'Searching the archive… this can take up to half a minute.';
                 try {
                     const res = await fetch(buildApiUrl('api/harmonizer/cloud/search') + '?q=' + encodeURIComponent(term), { signal: controller.signal });
+                    if (res.status === 401) {
+                        if (mySeq === seq) { results.innerHTML = ''; status.textContent = 'Sign in to search the archive — your session is missing or expired.'; }
+                        return;
+                    }
                     const data = await res.json();
                     if (mySeq !== seq) return;
                     if (!data.error) cache.set(term, data);
@@ -1713,6 +1717,9 @@ jgs   `-=========-`()
                 }
 
                 const payload = await response.json();
+                if (response.status === 401) {
+                    throw new Error('Sign in required — your session is missing or expired.');
+                }
                 if (!response.ok) {
                     throw new Error(payload.error || 'Something went wrong.');
                 }
@@ -3628,7 +3635,7 @@ jgs   `-=========-`()
 
         async function checkAuthStatus() {
             try {
-                const response = await fetch('/auth/status');
+                const response = await fetch('/auth/api/access', { credentials: 'same-origin' });
                 if (!response.ok) throw new Error('Auth status check failed');
 
                 const data = await response.json();
@@ -3654,7 +3661,7 @@ jgs   `-=========-`()
         }
 
         function handleGoogleSignIn() {
-            window.location.href = '/auth/google';
+            window.location.href = '/auth/login?next=' + encodeURIComponent(location.pathname + location.search);
         }
 
         if (signinButton) {
@@ -3942,6 +3949,10 @@ jgs   `-=========-`()
 	                try {
                     const res = await fetch('/api/cache/list');
                     const data = await res.json();
+                    if (res.status === 401) {
+                        listContainer.innerHTML = '<p style="color: #888; text-align: center; padding: 2rem;">Sign in to see uploaded songs.</p>';
+                        return;
+                    }
 
 	                    if (data.tracks && data.tracks.length > 0) {
 	                        let html =
@@ -4102,7 +4113,7 @@ jgs   `-=========-`()
         if (logoutButton) {
             logoutButton.addEventListener('click', async () => {
                 try {
-                    await fetch('/auth/logout');
+                    await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
                     window.location.reload();
                 } catch (error) {
                     console.error('Error signing out:', error);
