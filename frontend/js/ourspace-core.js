@@ -1781,7 +1781,7 @@
             if (host === 'localhost' || host === '127.0.0.1') {
                 return `${window.location.origin}/ourspace.html`;
             }
-            return 'https://ourspace.icu/ourspace.html';
+            return 'https://harmonizerlabs.cc/ourspace/';
         },
 
         getProfileShareUrl: function(username = '') {

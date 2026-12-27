@@ -96,7 +96,7 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash-lite-preview")
 GEMINI_API_ROOT = os.environ.get("GEMINI_API_ROOT", "https://generativelanguage.googleapis.com/v1beta")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
 PRIMARY_DOMAIN = os.environ.get("PRIMARY_DOMAIN", "harmonizer.cc").lower()
-SECONDARY_DOMAIN = os.environ.get("SECONDARY_DOMAIN", "ourspace.icu").lower()
+SECONDARY_DOMAIN = os.environ.get("SECONDARY_DOMAIN", "").lower()
 SECONDARY_ENTRYPOINT = os.environ.get("SECONDARY_ENTRYPOINT", "ourspace.html")
 
 
