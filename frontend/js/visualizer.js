@@ -3056,6 +3056,7 @@ function refreshCanonVisualization() {
     if (!paper || !masterQs || !masterQs.length) {
         return;
     }
+    clearOverlayChips();
     _.each(masterQs, function(q) {
         if (q && q.ppath && typeof q.ppath.remove === "function") {
             q.ppath.remove();
@@ -5495,6 +5496,9 @@ function resetCanvasForTrackSwitch() {
     clearLoopPaths();
     clearOrbitBase();
     clearJukeboxBackdrop();
+    clearOverlayChips();
+    removeLinearCursors();
+    removeCircularCursors();
     if (paper && typeof paper.clear === "function") {
         paper.clear();
     }
@@ -8057,13 +8061,9 @@ function updateCursors(q) {
     masterCursor.attr( {x:x} );
     if (q.other && typeof q.other.start === "number") {
         var ox = hPad + TW * q.other.start / trackDuration - cursorWidth / 2;
-        if (q.ppath && typeof q.other.duration === "number") {
-            moveAlong(otherCursor, q.ppath, q.other.duration * .75);
-        } else {
-            otherCursor.attr( {x:ox} );
-        }
+        otherCursor.attr({ x: ox, y: H - vPad / 2 - 1 });
     } else {
-        otherCursor.attr({ x });
+        otherCursor.attr({ x: x, y: H - vPad / 2 - 1 });
     }
 }
 
@@ -8179,27 +8179,6 @@ function updateCircularCursors(q) {
             excess.remove();
         }
     }
-}
-
-function moveAlong(rect, path, time) {
-    var frame = 1 / 60.;
-    var steps = Math.round(time/frame);
-    var curStep = 0;
-    var plength = path.getTotalLength();
-    var oy = rect.attr('y');
-
-    function animate() {
-        var coords = path.getPointAtLength(curStep / steps * plength);
-        if (curStep++ < steps) {
-            rect.attr( {x:coords.x, y:coords.y});
-            setTimeout(function() {
-                animate();
-            }, frame * 1000);
-        } else {
-            rect.attr({y:oy});
-        }
-    }
-    animate();
 }
 
 var minDistanceThreshold = 80;
