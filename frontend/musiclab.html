@@ -32,7 +32,66 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=Permanent+Marker&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./modern.css?v=2026051901">
+    <script>
+        (function hydrateEmbedModeEarly() {
+            try {
+                if (new URLSearchParams(window.location.search).get('embed') === '1') {
+                    document.documentElement.classList.add('ml-embed');
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <style>
+        html.ml-embed, html.ml-embed body {
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            overflow: hidden !important;
+            background: #06070a !important;
+        }
+        html.ml-embed body > :not(.page-shell),
+        html.ml-embed .page-shell > :not(main.layout),
+        html.ml-embed main.layout > :not(#viz-panel),
+        html.ml-embed #viz-panel > :not(.viz-body),
+        html.ml-embed .viz-body > :not(.viz-stage),
+        html.ml-embed .tiles-shell > :not(.viz-orbit-shell) {
+            display: none !important;
+        }
+        html.ml-embed .page-shell,
+        html.ml-embed main.layout,
+        html.ml-embed #viz-panel,
+        html.ml-embed .viz-body,
+        html.ml-embed .viz-stage,
+        html.ml-embed .playback-shell,
+        html.ml-embed .tiles-shell,
+        html.ml-embed .viz-orbit-shell,
+        html.ml-embed .viz-orbit,
+        html.ml-embed #tiles {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 0 !important;
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            overflow: hidden !important;
+        }
+        html.ml-embed #tiles {
+            padding: 6px 10px 4px !important;
+        }
+        html.ml-embed #tiles svg {
+            width: 100% !important;
+            height: 100% !important;
+            display: block !important;
+        }
+    </style>
+    <link rel="stylesheet" href="./modern.css?v=2026122901">
     <link rel="stylesheet" href="./visualizer.css?v=2025112424">
 </head>
 <body class="page state-home advanced-collapsed" data-mode="canon" data-disable-persistent-player="true">
@@ -671,61 +730,6 @@ jgs   `-=========-`()
             </div>
         </div>
 
-        <!-- Hint arrow for experimental mode - marker doodle style -->
-        <div class="exp-hint-arrow" id="exp-hint-arrow" aria-hidden="true">
-            <svg class="exp-hint-arrow-svg" viewBox="0 0 200 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <!-- Hand-drawn text: "double click" on line 1 -->
-                <g class="exp-hint-text-group">
-                    <!-- "d" -->
-                    <path class="exp-hint-letter" d="M12 18 C12 10, 22 8, 24 14 C26 20, 24 28, 16 28 C8 28, 10 18, 12 18 M24 4 L24 28" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "o" -->
-                    <path class="exp-hint-letter" d="M36 20 C36 12, 48 12, 48 20 C48 28, 36 28, 36 20" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "u" -->
-                    <path class="exp-hint-letter" d="M56 12 L56 22 C56 28, 68 28, 68 22 L68 12" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "b" -->
-                    <path class="exp-hint-letter" d="M76 4 L76 28 M76 18 C76 12, 88 12, 88 18 C88 26, 76 28, 76 22" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "l" -->
-                    <path class="exp-hint-letter" d="M96 4 L96 28" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "e" -->
-                    <path class="exp-hint-letter" d="M104 18 L116 18 C116 12, 104 10, 104 18 C104 28, 118 26, 116 22" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- space + "c" -->
-                    <path class="exp-hint-letter" d="M138 12 C128 12, 128 26, 138 26" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "l" -->
-                    <path class="exp-hint-letter" d="M146 4 L146 28" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "i" -->
-                    <path class="exp-hint-letter" d="M156 12 L156 28 M156 5 L157 6" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "c" -->
-                    <path class="exp-hint-letter" d="M175 12 C165 12, 165 26, 175 26" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "k" -->
-                    <path class="exp-hint-letter" d="M183 4 L183 28 M183 18 L195 10 M183 18 L197 28" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                </g>
-                <!-- "me!" on line 2, centered under arrow -->
-                <g class="exp-hint-text-group-2">
-                    <!-- "m" -->
-                    <path class="exp-hint-letter-2" d="M70 58 L70 44 C70 40, 78 40, 78 46 L78 58 M78 46 C78 40, 88 40, 88 46 L88 58" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "e" -->
-                    <path class="exp-hint-letter-2" d="M96 50 L108 50 C108 44, 96 42, 96 50 C96 60, 110 58, 108 54" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                    <!-- "!" -->
-                    <path class="exp-hint-letter-2" d="M120 42 L118 54 M119 60 L120 61" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
-                </g>
-                <!-- Wobbly underline under "me!" -->
-                <path class="exp-hint-underline" d="M68 66 C85 68, 105 64, 124 67" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.7"/>
-                <!-- Big wobbly arrow pointing DOWN - positioned below text, arrow tip at bottom -->
-                <g class="exp-hint-arrow-group">
-                    <!-- Main arrow shaft - wobbly vertical line -->
-                    <path class="exp-hint-arrow-path" d="M100 80
-                        C 98 92, 103 104, 100 116
-                        C 97 128, 104 140, 100 152"
-                        stroke="currentColor" stroke-width="7" stroke-linecap="round" fill="none"/>
-                    <!-- Arrow head - big V pointing down -->
-                    <path class="exp-hint-arrow-head" d="M75 138 L100 168 L125 138"
-                        stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-                    <!-- Extra sketch strokes on arrow head for marker effect -->
-                    <path class="exp-hint-arrow-extra" d="M78 140 L99 166 M101 166 L122 140"
-                        stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity="0.6" fill="none"/>
-                </g>
-            </svg>
-        </div>
         </div>
 
 
@@ -929,7 +933,7 @@ jgs   `-=========-`()
             }
         })();
     </script>
-    <script src="./js/visualizer.js?v=2026061201"></script>
+    <script src="./js/visualizer.js?v=2026122901"></script>
     <script>
     (function() {
         const body = document.body;
@@ -1091,7 +1095,6 @@ jgs   `-=========-`()
                     const next = !getExperimentalEnabled();
                     setExperimentalEnabled(next, { animate: next });
                     lastClickTime = 0; // Reset to prevent triple-click
-                    hideHintArrow(); // Hide hint when experimental mode toggled
                 } else {
                     lastClickTime = now;
                 }
@@ -1099,77 +1102,6 @@ jgs   `-=========-`()
 
             // Add cursor hint
             cornerCluster.style.cursor = 'pointer';
-
-            // Occasional hint arrow for experimental mode - doodle drawn on page
-            const hintArrow = document.getElementById('exp-hint-arrow');
-            let hintTimer = null;
-            let hideTimer = null;
-            let floatTimer = null;
-
-            function showHintArrow() {
-                if (!hintArrow || getExperimentalEnabled()) return;
-                // Reset classes for fresh draw animation
-                hintArrow.classList.remove('floating');
-                hintArrow.classList.add('visible');
-
-                // Add floating wobble after drawing animation completes (~1.6s)
-                floatTimer = setTimeout(() => {
-                    hintArrow.classList.add('floating');
-                }, 1600);
-
-                // Hide after 6-8 seconds
-                hideTimer = setTimeout(hideHintArrow, 6000 + Math.random() * 2000);
-            }
-
-            function hideHintArrow() {
-                if (!hintArrow) return;
-                hintArrow.classList.remove('visible', 'floating');
-                if (hideTimer) {
-                    clearTimeout(hideTimer);
-                    hideTimer = null;
-                }
-                if (floatTimer) {
-                    clearTimeout(floatTimer);
-                    floatTimer = null;
-                }
-            }
-
-            function isInPlayerMode() {
-                return document.body.classList.contains('state-player');
-            }
-
-            function scheduleNextHint() {
-                if (hintTimer) clearTimeout(hintTimer);
-                // In player/visualizer mode, show hint much more rarely (3-6 minutes)
-                // In home mode, show every 45-90 seconds
-                const delay = isInPlayerMode()
-                    ? 180000 + Math.random() * 180000  // 3-6 minutes in player mode
-                    : 45000 + Math.random() * 45000;   // 45-90 seconds on home
-                hintTimer = setTimeout(() => {
-                    if (!getExperimentalEnabled()) {
-                        showHintArrow();
-                    }
-                    scheduleNextHint();
-                }, delay);
-            }
-
-            // Show first hint - quickly on home (3-5s), delayed in player mode (2-4 min)
-            if (!getExperimentalEnabled()) {
-                const initialDelay = isInPlayerMode()
-                    ? 120000 + Math.random() * 120000  // 2-4 minutes in player mode
-                    : 3000 + Math.random() * 2000;     // 3-5 seconds on home
-                setTimeout(() => {
-                    showHintArrow();
-                    scheduleNextHint();
-                }, initialDelay);
-            }
-
-            // Hide hint on any click outside corner cluster
-            document.addEventListener('click', function(e) {
-                if (!cornerCluster.contains(e.target)) {
-                    hideHintArrow();
-                }
-            });
         })();
 
         const rlLoggingEnabled = Boolean(config.rlLoggingEnabled);
