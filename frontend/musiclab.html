@@ -32,6 +32,65 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=Permanent+Marker&display=swap" rel="stylesheet">
+    <script>
+        (function hydrateEmbedModeEarly() {
+            try {
+                if (new URLSearchParams(window.location.search).get('embed') === '1') {
+                    document.documentElement.classList.add('ml-embed');
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <style>
+        html.ml-embed, html.ml-embed body {
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            overflow: hidden !important;
+            background: #06070a !important;
+        }
+        html.ml-embed body > :not(.page-shell),
+        html.ml-embed .page-shell > :not(main.layout),
+        html.ml-embed main.layout > :not(#viz-panel),
+        html.ml-embed #viz-panel > :not(.viz-body),
+        html.ml-embed .viz-body > :not(.viz-stage),
+        html.ml-embed .tiles-shell > :not(.viz-orbit-shell) {
+            display: none !important;
+        }
+        html.ml-embed .page-shell,
+        html.ml-embed main.layout,
+        html.ml-embed #viz-panel,
+        html.ml-embed .viz-body,
+        html.ml-embed .viz-stage,
+        html.ml-embed .playback-shell,
+        html.ml-embed .tiles-shell,
+        html.ml-embed .viz-orbit-shell,
+        html.ml-embed .viz-orbit,
+        html.ml-embed #tiles {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 0 !important;
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            overflow: hidden !important;
+        }
+        html.ml-embed #tiles {
+            padding: 6px 10px 4px !important;
+        }
+        html.ml-embed #tiles svg {
+            width: 100% !important;
+            height: 100% !important;
+            display: block !important;
+        }
+    </style>
     <link rel="stylesheet" href="./modern.css?v=2026122901">
     <link rel="stylesheet" href="./visualizer.css?v=2025112424">
 </head>

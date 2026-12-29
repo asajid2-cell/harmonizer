@@ -4572,6 +4572,58 @@ function allReady() {
     info(getFullTitle() || "ready!");
     createTiles(masterQs);
 
+    if (window.__mlEmbedMode) {
+        try {
+            var embedSvg = document.querySelector("#tiles svg");
+            if (embedSvg && W && TH) {
+                embedSvg.setAttribute("viewBox", "0 0 " + W + " " + TH);
+                embedSvg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+            }
+        } catch (e) {}
+        if (typeof window.__mlNotifyParentReady === "function") {
+            window.__mlNotifyParentReady();
+        }
+    }
+
+    if (window.__mlAutoplayParam && !window.__mlEmbedMode) {
+        window.__mlAutoplayParam = false;
+        (function startFromHandoff() {
+            var runNow = (driver && typeof driver.isRunning === "function") ? driver.isRunning() : false;
+            if (runNow) return;
+            var tryStart = function() {
+                if (!driver || !isTrackReady) return;
+                if (driver.isRunning && driver.isRunning()) return;
+                try {
+                    if (remixer && typeof remixer.ensureContext === "function") {
+                        var p = remixer.ensureContext();
+                        if (p && typeof p.catch === "function") p.catch(function() {});
+                    }
+                } catch (e) {}
+                try {
+                    if (canResumePlayback() && typeof driver.resume === "function") {
+                        driver.resume();
+                    } else {
+                        driver.start();
+                    }
+                    if (driver.isRunning && driver.isRunning()) markPlaybackStarted();
+                } catch (e) {}
+            };
+            tryStart();
+            // If browser suspended audio on initial load, resume audio cleanly on first gesture
+            var unlockAudio = function() {
+                try {
+                    if (remixer && typeof remixer.ensureContext === "function") {
+                        remixer.ensureContext();
+                    }
+                } catch (e) {}
+                window.removeEventListener("pointerdown", unlockAudio, true);
+                window.removeEventListener("keydown", unlockAudio, true);
+            };
+            window.addEventListener("pointerdown", unlockAudio, true);
+            window.addEventListener("keydown", unlockAudio, true);
+        })();
+    }
+
     if (queueAutoPlayPending) {
         var runningNow = false;
         if (driver && typeof driver.isRunning === "function") {
@@ -6682,6 +6734,9 @@ $(document).ready(function() {
 });
 
 function setURL() {
+    if (window.__mlEmbedMode) {
+        return;
+    }
     if (curTrack) {
         var params = new URLSearchParams();
         if (curTrack.id) {
@@ -6710,6 +6765,15 @@ function setSpeedFactor(factor) {
 
 function processParams() {
     var params = new URLSearchParams(window.location.search);
+    window.__mlEmbedMode = params.get("embed") === "1";
+    window.__mlAutoplayParam = params.get("autoplay") === "1";
+    var rawBeat = params.get("beat");
+    if (rawBeat !== null && rawBeat !== "") {
+        var parsedBeat = parseInt(rawBeat, 10);
+        if (isFinite(parsedBeat) && parsedBeat >= 0) {
+            window.__initialCanonBeat = parsedBeat;
+        }
+    }
     var requestedMode = params.get("mode");
     if (requestedMode) {
         requestedMode = requestedMode.toLowerCase();
@@ -6724,6 +6788,165 @@ function processParams() {
     }
     return trid || null;
 }
+
+// Portfolio live preview bridge (only active when ?embed=1 is passed)
+(function initMusicLabEmbedBridge() {
+    var pendingPlay = false;
+    var stateTimer = null;
+
+    function allowedOrigin(origin) {
+        return (
+            origin === "https://ahmedsajid.ca" ||
+            origin === "https://www.ahmedsajid.ca" ||
+            origin === "https://harmonizerlabs.cc" ||
+            origin.indexOf("http://127.0.0.1:") === 0 ||
+            origin.indexOf("http://localhost:") === 0
+        );
+    }
+
+    function getAudioState() {
+        try {
+            var ctx = typeof getAudioContext === "function" ? getAudioContext() : null;
+            if (!ctx && remixer && remixer.context) ctx = remixer.context;
+            return ctx && ctx.state ? ctx.state : "unknown";
+        } catch (e) {
+            return "unknown";
+        }
+    }
+
+    function postToParent(payload) {
+        if (!window.__mlEmbedMode || !window.parent || window.parent === window) return;
+        try {
+            window.parent.postMessage(payload, "*");
+        } catch (e) {}
+    }
+
+    function emitState() {
+        var beat = (driver && typeof driver.curQ === "number") ? driver.curQ : 0;
+        var running = (driver && typeof driver.isRunning === "function") ? !!driver.isRunning() : false;
+        var timeSec = 0;
+        try {
+            if (masterQs && masterQs[beat] && typeof masterQs[beat].start === "number") {
+                timeSec = masterQs[beat].start;
+            }
+        } catch (e) {}
+        postToParent({
+            type: "musiclab:state",
+            trid: (curTrack && curTrack.id) ? curTrack.id : null,
+            mode: mode,
+            title: (typeof getFullTitle === "function" ? getFullTitle() : "") || "",
+            beat: beat,
+            timeSec: timeSec,
+            running: running,
+            audioState: getAudioState()
+        });
+    }
+
+    function ensureStateTicker() {
+        if (stateTimer) return;
+        stateTimer = setInterval(function() {
+            if (!window.__mlEmbedMode) return;
+            emitState();
+        }, 250);
+    }
+
+    function startPreviewPlayback() {
+        if (!driver || !isTrackReady) {
+            pendingPlay = true;
+            return;
+        }
+        pendingPlay = false;
+        // Try to unlock audio without blocking the visual Autocanonizer if browser holds autoplay
+        try {
+            if (remixer && typeof remixer.ensureContext === "function") {
+                var p = remixer.ensureContext();
+                if (p && typeof p.then === "function") {
+                    p.then(emitState, emitState);
+                }
+            }
+        } catch (e) {}
+        if (!driver.isRunning || !driver.isRunning()) {
+            try {
+                if (canResumePlayback() && typeof driver.resume === "function") {
+                    driver.resume();
+                } else {
+                    driver.start();
+                }
+                if (driver.isRunning && driver.isRunning()) {
+                    markPlaybackStarted();
+                }
+            } catch (e) {}
+        }
+        ensureStateTicker();
+        emitState();
+    }
+
+    function pausePreviewPlayback() {
+        pendingPlay = false;
+        if (!driver) return;
+        try {
+            if (driver.isRunning && driver.isRunning()) {
+                if (typeof driver.pause === "function") {
+                    driver.pause();
+                    markPlaybackPaused();
+                } else if (typeof driver.stop === "function") {
+                    driver.stop();
+                    resetPlaybackState();
+                }
+            }
+        } catch (e) {}
+        emitState();
+    }
+
+    window.__mlNotifyParentReady = function() {
+        postToParent({
+            type: "musiclab:ready",
+            trid: (curTrack && curTrack.id) ? curTrack.id : null,
+            mode: mode,
+            title: (typeof getFullTitle === "function" ? getFullTitle() : "") || "",
+            totalBeats: masterQs ? masterQs.length : 0,
+            audioState: getAudioState()
+        });
+        if (pendingPlay) {
+            startPreviewPlayback();
+        }
+    };
+
+    window.addEventListener("message", function(event) {
+        if (!window.__mlEmbedMode) return;
+        if (!allowedOrigin(event.origin)) return;
+        var data = event.data;
+        if (!data || typeof data !== "object") return;
+        if (data.type === "musiclab:play") {
+            startPreviewPlayback();
+        } else if (data.type === "musiclab:pause") {
+            pausePreviewPlayback();
+        } else if (data.type === "musiclab:unmute") {
+            try {
+                if (remixer && typeof remixer.ensureContext === "function") {
+                    var p = remixer.ensureContext();
+                    if (p && typeof p.then === "function") p.then(emitState, emitState);
+                }
+            } catch (e) {}
+            if (!driver || !driver.isRunning || !driver.isRunning()) {
+                startPreviewPlayback();
+            }
+        } else if (data.type === "musiclab:ping") {
+            emitState();
+        }
+    });
+
+    // Clicking inside the embed iframe unlocks Web Audio immediately via real gesture
+    window.addEventListener("pointerdown", function() {
+        if (!window.__mlEmbedMode) return;
+        try {
+            if (remixer && typeof remixer.ensureContext === "function") {
+                var p = remixer.ensureContext();
+                if (p && typeof p.then === "function") p.then(emitState, emitState);
+            }
+        } catch (e) {}
+    }, true);
+})();
 
 var tilePrototype = {
     normalColor:"#5f9",
@@ -9006,6 +9229,10 @@ function createCanonDriver(player) {
                         break;
                     }
                 }
+            }
+            if (typeof window.__initialCanonBeat === "number" && isFinite(window.__initialCanonBeat) && masterQs && masterQs.length) {
+                startIdx = Math.max(0, Math.min(masterQs.length - 1, Math.floor(window.__initialCanonBeat)));
+                window.__initialCanonBeat = null;
             }
             curQ = startIdx;
             lastLoggedIndex = startIdx;
