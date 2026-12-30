@@ -223,7 +223,11 @@ function createJRemixer(context, jquery) {
 	            var vizAnalyser = context.createAnalyser();
 	            vizAnalyser.fftSize = 512;
 	            vizAnalyser.smoothingTimeConstant = 0.85;
-	            vizAnalyser.connect(context.destination);
+	            var isOutputMuted = !!(typeof window !== "undefined" && window.__mlEmbedMuted);
+	            var outputMuteGain = context.createGain();
+	            outputMuteGain.gain.value = isOutputMuted ? 0 : 1;
+	            vizAnalyser.connect(outputMuteGain);
+	            outputMuteGain.connect(context.destination);
 
 	            // Central mix bus (lets us insert per-mode FX while keeping a single analyser tap).
 	            var mixBus = context.createGain();
@@ -692,26 +696,44 @@ function createJRemixer(context, jquery) {
                 // We want to continuously play as much as we can
                 // without getting out of sync
 
-	                // Play main voice
-	                // Also check if track changed (different buffer) to ensure main voice starts on new track
-	                var trackChanged = curQ != null && curQ.track && q.track && curQ.track.buffer !== q.track.buffer;
-	                if (curQ == null || curQ.next != q || trackChanged) {
-	                    if (curAudioSource) {
-	                        curAudioSource.stop();
-	                    }
-	                    var tduration = q.track.audio_summary.duration - q.start;
-	                    curAudioSource = llPlay(q.track.buffer, q.start, tduration, mainGain);
-	                    deltaTime = context.currentTime - q.start;
-	                    mainStartTime = context.currentTime;
-	                    mainStartOffset = q.start;
-	                    mainStartRate = speedFactor;
-	                }
+                var ctxRunning = !!(context && context.state === "running");
 
-	                // Estimate how far we've moved through the buffer, accounting for playbackRate
-	                var bufferNow = mainStartOffset + (context.currentTime - mainStartTime) * mainStartRate;
-	                var delta = bufferNow - q.start;
-	                if (!isFinite(delta)) {
-	                    delta = 0;
+	                // Play main voice only when AudioContext is actually running.
+	                // When suspended (browser autoplay gate), keep visual beats ticking cleanly
+	                // at true tempo without scheduling dead nodes or letting delta explode.
+	                var delta = 0;
+	                if (ctxRunning) {
+	                    var trackChanged = curQ != null && curQ.track && q.track && curQ.track.buffer !== q.track.buffer;
+	                    var needMainRestart = (curQ == null || curQ.next != q || trackChanged || !curAudioSource);
+	                    if (!needMainRestart) {
+	                        var checkNow = mainStartOffset + (context.currentTime - mainStartTime) * mainStartRate;
+	                        if (!isFinite(checkNow) || Math.abs(checkNow - q.start) > 0.35) {
+	                            needMainRestart = true;
+	                        }
+	                    }
+	                    if (needMainRestart) {
+	                        if (curAudioSource) {
+	                            try { curAudioSource.stop(); } catch (e) {}
+	                        }
+	                        var tduration = q.track.audio_summary.duration - q.start;
+	                        curAudioSource = llPlay(q.track.buffer, q.start, tduration, mainGain);
+	                        deltaTime = context.currentTime - q.start;
+	                        mainStartTime = context.currentTime;
+	                        mainStartOffset = q.start;
+	                        mainStartRate = speedFactor;
+	                    }
+
+	                    var bufferNow = mainStartOffset + (context.currentTime - mainStartTime) * mainStartRate;
+	                    delta = bufferNow - q.start;
+	                    if (!isFinite(delta)) {
+	                        delta = 0;
+	                    }
+	                    delta = Math.max(-0.25, Math.min((q.duration || 0.4) * 0.75, delta));
+	                } else {
+	                    if (curAudioSource) {
+	                        try { curAudioSource.stop(); } catch (e) {}
+	                        curAudioSource = null;
+	                    }
 	                }
 
                 // Play overlay voices
@@ -821,6 +843,14 @@ function createJRemixer(context, jquery) {
                     var prevOverlayBeatIdx = voice.lastBeatIdx;
                     voice.lastBeatIdx = voiceBeatIdx;
 
+                    if (!ctxRunning) {
+                        if (voice.source) {
+                            try { voice.source.stop(); } catch (e) {}
+                            voice.source = null;
+                        }
+                        continue;
+                    }
+
                     if (needsRestart) {
                         // Notify visualizer of overlay voice jump
                         if (prevOverlayBeatIdx !== undefined && prevOverlayBeatIdx !== voiceBeatIdx) {
@@ -873,13 +903,16 @@ function createJRemixer(context, jquery) {
                     window.currentMainBeatIdx = mainBeatIdx;
                 }
 
-	                curQ = q;
-	                var remainingBuffer = (q.duration || 0) - delta;
-	                var remainingTime = remainingBuffer / Math.max(0.01, mainStartRate || 1.0);
+	                curQ = ctxRunning ? q : null;
+	                var baseDur = (q.duration && isFinite(q.duration) && q.duration > 0) ? q.duration : 0.4;
+	                var effRate = Math.max(0.05, ctxRunning ? (mainStartRate || speedFactor || 1.0) : (speedFactor || 1.0));
+	                var remainingBuffer = ctxRunning ? (baseDur - delta) : baseDur;
+	                var remainingTime = remainingBuffer / effRate;
 	                if (!isFinite(remainingTime)) {
-	                    remainingTime = q.duration || 0.1;
+	                    remainingTime = baseDur;
 	                }
-	                return Math.max(0.02, remainingTime);
+	                var maxStep = (baseDur * 1.45) / effRate;
+	                return Math.max(0.03, Math.min(maxStep, remainingTime));
 	            }
 
 	            var player = {
@@ -986,6 +1019,35 @@ function createJRemixer(context, jquery) {
 
                 getVizAnalyser: function() {
                     return vizAnalyser;
+                },
+
+                setMuted: function(muted) {
+                    isOutputMuted = !!muted;
+                    var target = isOutputMuted ? 0 : 1;
+                    if (!context || context.state !== "running") {
+                        try { outputMuteGain.gain.value = target; } catch (e) {}
+                        return;
+                    }
+                    try {
+                        var now = context.currentTime;
+                        outputMuteGain.gain.cancelScheduledValues(now);
+                        outputMuteGain.gain.setValueAtTime(outputMuteGain.gain.value, now);
+                        outputMuteGain.gain.linearRampToValueAtTime(target, now + 0.025);
+                    } catch (e) {
+                        try { outputMuteGain.gain.value = target; } catch (e2) {}
+                    }
+                },
+
+                isMuted: function() {
+                    return !!isOutputMuted;
+                },
+
+                hasRunningSource: function() {
+                    return !!(curAudioSource && context && context.state === "running");
+                },
+
+                hasLiveAudio: function() {
+                    return !!(curAudioSource && context && context.state === "running" && !isOutputMuted);
                 }
             }
 
@@ -998,18 +1060,33 @@ function createJRemixer(context, jquery) {
             if (!context || typeof context.resume !== "function") {
                 return Promise.resolve();
             }
+            try {
+                if (typeof navigator !== "undefined" && navigator.audioSession) {
+                    navigator.audioSession.type = "playback";
+                }
+            } catch (e) {}
             if (context.state === "running" || context.state === "closed") {
                 return Promise.resolve();
             }
-            if (!resumePromise) {
-                resumePromise = context.resume().then(function() {
-                    resumePromise = null;
-                }, function(err) {
-                    resumePromise = null;
-                    throw err;
-                });
+            try {
+                var silentBuf = context.createBuffer(1, 1, context.sampleRate || 22050);
+                var silentSrc = context.createBufferSource();
+                silentSrc.buffer = silentBuf;
+                silentSrc.connect(context.destination);
+                silentSrc.start(0);
+            } catch (e) {}
+            // Never cache a pending resume() promise: an ungestured resume() stays pending
+            // in Chrome/Safari and would block a later real tap from calling context.resume().
+            try {
+                var p = context.resume();
+                return (p && typeof p.then === "function") ? p : Promise.resolve();
+            } catch (e) {
+                return Promise.reject(e);
             }
-            return resumePromise;
+        },
+
+        getContext: function() {
+            return context || null;
         },
 
         getContextState: function() {
