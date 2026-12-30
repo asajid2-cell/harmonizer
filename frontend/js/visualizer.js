@@ -9521,8 +9521,16 @@ function createCanonDriver(player) {
 function createJukeboxDriver(player, options) {
     options = options || {};
     var currentIndex = 0;
+    var currentPlayingBeat = 0;
+    var nextBeatTimer = null;
     var running = false;
     var mtime = $("#mtime");
+    function clearBeatTimer() {
+        if (nextBeatTimer !== null) {
+            clearTimeout(nextBeatTimer);
+            nextBeatTimer = null;
+        }
+    }
     var modeName = options.modeName || "jukebox";
     function resolveJumpLogger() {
         if (typeof window === "undefined") {
@@ -10203,6 +10211,7 @@ function createJukeboxDriver(player, options) {
             return;
         }
         running = false;
+        clearBeatTimer();
         player.stop();
         $("#play").text("Play");
         setPlayingClass(null);
@@ -10212,6 +10221,7 @@ function createJukeboxDriver(player, options) {
 
     function stop() {
         running = false;
+        clearBeatTimer();
         player.stop();
         $("#play").text("Play");
         setURL();
@@ -11650,10 +11660,12 @@ function createJukeboxDriver(player, options) {
     }
 
     function process() {
+        clearBeatTimer();
         if (!running) {
             return;
         }
         var q = masterQs[currentIndex];
+        currentPlayingBeat = currentIndex;
         recordSectionVisit(q.section);
         rememberExplorationBeat(currentIndex);
         incrementBeatCount();
@@ -11680,7 +11692,10 @@ function createJukeboxDriver(player, options) {
             delay = q.duration;
         }
         advanceIndex();
-        setTimeout(function() { process(); }, 1000 * delay);
+        nextBeatTimer = setTimeout(function() {
+            nextBeatTimer = null;
+            process();
+        }, 1000 * delay);
     }
 
     return {
@@ -11728,7 +11743,7 @@ function createJukeboxDriver(player, options) {
             }
             clearBeatTimer();
             player.stop();
-            curQ = Math.max(0, Math.min((masterQs ? masterQs.length - 1 : 0), currentPlayingBeat));
+            currentIndex = Math.max(0, Math.min((masterQs ? masterQs.length - 1 : 0), currentPlayingBeat));
             process();
         },
 
