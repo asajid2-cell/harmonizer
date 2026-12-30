@@ -3031,6 +3031,22 @@ function storeBaseCanonMapping(qlist) {
     });
 }
 
+function syncCanonOverlayTargets(qlist) {
+    if (!qlist || !qlist.length) {
+        return;
+    }
+    _.each(qlist, function(q) {
+        if (!q) {
+            return;
+        }
+        if (!Array.isArray(q.others)) {
+            q.others = q.other ? [q.other] : [];
+        } else if (q.other) {
+            q.others[0] = q.other;
+        }
+    });
+}
+
 function restoreBaseCanonMapping(qlist) {
     if (!canonBaseAssignments || !canonBaseAssignments.length) {
         return;
@@ -3050,6 +3066,7 @@ function restoreBaseCanonMapping(qlist) {
         }
         q.otherGain = base.gain;
     });
+    syncCanonOverlayTargets(qlist);
 }
 
 function refreshCanonVisualization() {
@@ -3057,6 +3074,7 @@ function refreshCanonVisualization() {
         return;
     }
     clearOverlayChips();
+    resetTileColors(masterQs);
     _.each(masterQs, function(q) {
         if (q && q.ppath && typeof q.ppath.remove === "function") {
             q.ppath.remove();
@@ -3150,6 +3168,7 @@ function regenerateOverlayFromSettings(settings, details) {
         musicality: musicality
     });
     assignNormalizedVolumes(masterQs);
+    syncCanonOverlayTargets(masterQs);
     return {
         minOffset: minOffset,
         maxOffset: maxOffset,
