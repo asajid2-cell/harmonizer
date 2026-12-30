@@ -810,7 +810,7 @@ function createJRemixer(context, jquery) {
                         voiceIdx: i,
                         beatIdx: voiceBeatIdx,
                         barOffset: useIndependentForThisVoice ? voiceOffsets[i] : 0,
-                        beatsSinceJump: useIndependentForThisVoice ? voiceBeatsSinceJump[i] : 0
+                        beatsSinceJump: useIndependentForThisVoice ? voiceBeatsSinceJump[i] : 999
                     });
 
                     if (!otherBeat) {
@@ -1003,6 +1003,10 @@ function createJRemixer(context, jquery) {
 	                    mainStartTime = 0;
 	                    mainStartOffset = 0;
 	                    mainStartRate = 1.0;
+	                    if (typeof window !== 'undefined') {
+	                        window.currentVoiceStates = [];
+	                        window.currentMainBeatIdx = null;
+	                    }
 	                    // Reset skew tracking
 	                    for (var i = 0; i < skewDeltas.length; i++) {
 	                        skewDeltas[i] = 0;
