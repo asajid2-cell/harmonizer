@@ -6940,7 +6940,19 @@ function processParams() {
     }
 
     function getEmbedTrackLabel() {
-        return window.__mlEmbedCompact ? "Run Away With Me" : "Run Away With Me \u00b7 Canon";
+        var title = "";
+        try {
+            if (typeof getFullTitle === "function") {
+                title = getFullTitle() || "";
+            }
+        } catch (e) {}
+        if (!title) {
+            return window.__mlEmbedCompact ? "Run Away With Me" : "Run Away With Me \u00b7 Canon";
+        }
+        if (window.__mlEmbedCompact && curTrack && curTrack.title) {
+            return curTrack.title;
+        }
+        return title;
     }
 
     function allowedOrigin(origin) {
