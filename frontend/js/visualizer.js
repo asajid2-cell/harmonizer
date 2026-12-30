@@ -4565,13 +4565,93 @@ function allReady() {
         (function startFromHandoff() {
             var runNow = (driver && typeof driver.isRunning === "function") ? driver.isRunning() : false;
             if (runNow) return;
+
+            function ctxIsRunning() {
+                try {
+                    var c = typeof getActiveAudioContext === "function" ? getActiveAudioContext() : null;
+                    return !!(c && c.state === "running");
+                } catch (e) { return false; }
+            }
+
+            function detachUnlockListeners() {
+                window.removeEventListener("pointerdown", unlockAudio, true);
+                window.removeEventListener("touchstart", unlockAudio, true);
+                window.removeEventListener("touchend", unlockAudio, true);
+                window.removeEventListener("click", unlockAudio, true);
+                window.removeEventListener("keydown", unlockAudio, true);
+            }
+
+            function hideUnlockPill() {
+                window.__mlWaitingAudioUnlock = false;
+                detachUnlockListeners();
+                var pill = document.getElementById("ml-handoff-unlock");
+                if (pill && pill.parentNode) pill.parentNode.removeChild(pill);
+            }
+
+            function showUnlockPill() {
+                if (ctxIsRunning()) { hideUnlockPill(); return; }
+                window.__mlWaitingAudioUnlock = true;
+                if (document.getElementById("ml-handoff-unlock")) return;
+                var pill = document.createElement("button");
+                pill.id = "ml-handoff-unlock";
+                pill.type = "button";
+                var beatNow = (driver && typeof driver.curQ === "number") ? driver.curQ : 0;
+                var secNow = (masterQs && masterQs[beatNow] && typeof masterQs[beatNow].start === "number") ? masterQs[beatNow].start : 0;
+                var mins = Math.floor(secNow / 60);
+                var secs = Math.floor(secNow % 60);
+                var clock = mins + ":" + (secs < 10 ? "0" : "") + secs;
+                pill.textContent = "Tap anywhere for sound \u00b7 continuing at " + clock;
+                pill.addEventListener("click", function(e) {
+                    e.stopPropagation();
+                    unlockAudio();
+                });
+                document.body.appendChild(pill);
+            }
+
+            function unlockAudio() {
+                if (ctxIsRunning()) {
+                    hideUnlockPill();
+                    return;
+                }
+                if (!remixer || typeof remixer.ensureContext !== "function") {
+                    hideUnlockPill();
+                    return;
+                }
+                var finalize = function() {
+                    if (!ctxIsRunning()) return;
+                    window.__mlLastAudioUnlockAt = Date.now();
+                    hideUnlockPill();
+                    if (driver && driver.player && typeof driver.player.setMuted === "function") {
+                        driver.player.setMuted(false);
+                    }
+                    if (driver && typeof driver.resyncAudio === "function" && driver.isRunning && driver.isRunning()) {
+                        driver.resyncAudio();
+                    } else if (driver && driver.isRunning && !driver.isRunning()) {
+                        if (canResumePlayback() && typeof driver.resume === "function") driver.resume();
+                        else driver.start();
+                        markPlaybackStarted();
+                    }
+                };
+                try {
+                    var p = remixer.ensureContext();
+                    if (p && typeof p.then === "function") {
+                        p.then(finalize, function() {});
+                    } else {
+                        finalize();
+                    }
+                } catch (e) {}
+            }
+
             var tryStart = function() {
                 if (!driver || !isTrackReady) return;
                 if (driver.isRunning && driver.isRunning()) return;
+                if (driver.player && typeof driver.player.setMuted === "function") {
+                    driver.player.setMuted(false);
+                }
+                var ensureP = null;
                 try {
                     if (remixer && typeof remixer.ensureContext === "function") {
-                        var p = remixer.ensureContext();
-                        if (p && typeof p.catch === "function") p.catch(function() {});
+                        ensureP = remixer.ensureContext();
                     }
                 } catch (e) {}
                 try {
@@ -4582,19 +4662,27 @@ function allReady() {
                     }
                     if (driver.isRunning && driver.isRunning()) markPlaybackStarted();
                 } catch (e) {}
+
+                var checkAfter = function() {
+                    if (ctxIsRunning()) {
+                        hideUnlockPill();
+                        if (driver && driver.player && typeof driver.player.hasLiveAudio === "function" && !driver.player.hasLiveAudio()) {
+                            if (typeof driver.resyncAudio === "function") driver.resyncAudio();
+                        }
+                    } else {
+                        showUnlockPill();
+                    }
+                };
+                if (ensureP && typeof ensureP.then === "function") {
+                    ensureP.then(checkAfter, showUnlockPill);
+                }
+                setTimeout(checkAfter, 180);
             };
             tryStart();
-            // If browser suspended audio on initial load, resume audio cleanly on first gesture
-            var unlockAudio = function() {
-                try {
-                    if (remixer && typeof remixer.ensureContext === "function") {
-                        remixer.ensureContext();
-                    }
-                } catch (e) {}
-                window.removeEventListener("pointerdown", unlockAudio, true);
-                window.removeEventListener("keydown", unlockAudio, true);
-            };
             window.addEventListener("pointerdown", unlockAudio, true);
+            window.addEventListener("touchstart", unlockAudio, true);
+            window.addEventListener("touchend", unlockAudio, true);
+            window.addEventListener("click", unlockAudio, true);
             window.addEventListener("keydown", unlockAudio, true);
         })();
     }
@@ -4706,6 +4794,21 @@ function getAudioContext() {
     } else {
         return new AudioContext();
     }
+}
+
+function getActiveAudioContext() {
+    try {
+        if (driver && driver.player && typeof driver.player.getContext === "function") {
+            return driver.player.getContext();
+        }
+        if (window.harmonizerActivePlayer && typeof window.harmonizerActivePlayer.getContext === "function") {
+            return window.harmonizerActivePlayer.getContext();
+        }
+        if (remixer && typeof remixer.getContext === "function") {
+            return remixer.getContext();
+        }
+    } catch (e) {}
+    return null;
 }
 
 function setDisplayMode() {
@@ -4839,9 +4942,18 @@ async function togglePlayback() {
     if (!driver || !isTrackReady) {
         return;
     }
+    if (window.__mlLastAudioUnlockAt && (Date.now() - window.__mlLastAudioUnlockAt) < 550) {
+        return;
+    }
     try {
         if (remixer && typeof remixer.ensureContext === "function") {
-            await remixer.ensureContext();
+            var ensureP = remixer.ensureContext();
+            if (ensureP && typeof ensureP.then === "function") {
+                await Promise.race([
+                    ensureP,
+                    new Promise(function(resolve) { setTimeout(resolve, 450); })
+                ]);
+            }
         }
     } catch (ctxError) {
         console.error("Failed to resume audio context", ctxError);
@@ -4849,6 +4961,22 @@ async function togglePlayback() {
         return;
     }
     if (driver.isRunning()) {
+        // If playback was running visually while waiting for audio unlock, unmute & resync
+        // at the current beat instead of stopping and losing the visitor's place.
+        var silentRunning = !!window.__mlWaitingAudioUnlock;
+        if (!silentRunning && driver.player && typeof driver.player.hasLiveAudio === "function") {
+            silentRunning = !driver.player.hasLiveAudio();
+        }
+        if (silentRunning && typeof driver.resyncAudio === "function") {
+            window.__mlWaitingAudioUnlock = false;
+            var unlockPill = document.getElementById("ml-handoff-unlock");
+            if (unlockPill && unlockPill.parentNode) unlockPill.parentNode.removeChild(unlockPill);
+            if (driver.player && typeof driver.player.setMuted === "function") {
+                driver.player.setMuted(false);
+            }
+            driver.resyncAudio();
+            return;
+        }
         if (typeof driver.pause === "function") {
             driver.pause();
             markPlaybackPaused();
@@ -6741,6 +6869,7 @@ function setSpeedFactor(factor) {
 function processParams() {
     var params = new URLSearchParams(window.location.search);
     window.__mlEmbedMode = params.get("embed") === "1";
+    window.__mlEmbedMuted = params.get("muted") === "1";
     window.__mlAutoplayParam = params.get("autoplay") === "1";
     var rawBeat = params.get("beat");
     if (rawBeat !== null && rawBeat !== "") {
@@ -6768,6 +6897,7 @@ function processParams() {
 (function initMusicLabEmbedBridge() {
     var pendingPlay = false;
     var stateTimer = null;
+    var soundBtn = null;
 
     function allowedOrigin(origin) {
         return (
@@ -6781,12 +6911,98 @@ function processParams() {
 
     function getAudioState() {
         try {
-            var ctx = typeof getAudioContext === "function" ? getAudioContext() : null;
-            if (!ctx && remixer && remixer.context) ctx = remixer.context;
+            var ctx = typeof getActiveAudioContext === "function" ? getActiveAudioContext() : null;
             return ctx && ctx.state ? ctx.state : "unknown";
         } catch (e) {
             return "unknown";
         }
+    }
+
+    function isMutedNow() {
+        if (driver && driver.player && typeof driver.player.isMuted === "function") {
+            return driver.player.isMuted();
+        }
+        return !!window.__mlEmbedMuted;
+    }
+
+    function isAudibleNow() {
+        var running = (driver && typeof driver.isRunning === "function") ? !!driver.isRunning() : false;
+        return running && getAudioState() === "running" && !isMutedNow();
+    }
+
+    function syncEmbedButton() {
+        if (!soundBtn) return;
+        var audible = isAudibleNow();
+        soundBtn.classList.toggle("is-on", audible);
+        soundBtn.textContent = audible ? "Audio on \u00b7 Mute" : "Enable audio";
+        soundBtn.setAttribute("aria-pressed", audible ? "true" : "false");
+        soundBtn.setAttribute("aria-label", audible ? "Mute preview audio" : "Enable live audio in preview");
+    }
+
+    function ensureEmbedSoundButton() {
+        if (!window.__mlEmbedMode || soundBtn) return;
+        soundBtn = document.createElement("button");
+        soundBtn.id = "ml-embed-sound";
+        soundBtn.type = "button";
+        soundBtn.textContent = "Enable audio";
+        soundBtn.setAttribute("aria-pressed", "false");
+        soundBtn.addEventListener("click", function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            handleUserAudioToggle();
+        });
+        document.body.appendChild(soundBtn);
+        syncEmbedButton();
+    }
+
+    function handleUserAudioToggle() {
+        if (!window.__mlEmbedMode) return;
+        if (isAudibleNow()) {
+            window.__mlEmbedMuted = true;
+            if (driver && driver.player && typeof driver.player.setMuted === "function") {
+                driver.player.setMuted(true);
+            }
+            syncEmbedButton();
+            emitState();
+            return;
+        }
+        // Real synchronous same-origin user gesture inside harmonizerlabs.cc!
+        window.__mlEmbedMuted = false;
+        if (driver && driver.player && typeof driver.player.setMuted === "function") {
+            driver.player.setMuted(false);
+        }
+        var onUnlocked = function() {
+            if (!driver || !isTrackReady) {
+                pendingPlay = true;
+                syncEmbedButton();
+                emitState();
+                return;
+            }
+            if (!driver.isRunning || !driver.isRunning()) {
+                startPreviewPlayback(false);
+            } else if (
+                driver.player &&
+                typeof driver.player.hasRunningSource === "function" &&
+                !driver.player.hasRunningSource() &&
+                typeof driver.resyncAudio === "function"
+            ) {
+                driver.resyncAudio();
+            } else if (driver.player && typeof driver.player.setMuted === "function") {
+                driver.player.setMuted(false);
+            }
+            syncEmbedButton();
+            emitState();
+        };
+        try {
+            if (remixer && typeof remixer.ensureContext === "function") {
+                var p = remixer.ensureContext();
+                if (p && typeof p.then === "function") {
+                    p.then(onUnlocked, function() { syncEmbedButton(); emitState(); });
+                    return;
+                }
+            }
+        } catch (e) {}
+        onUnlocked();
     }
 
     function postToParent(payload) {
@@ -6805,6 +7021,7 @@ function processParams() {
                 timeSec = masterQs[beat].start;
             }
         } catch (e) {}
+        syncEmbedButton();
         postToParent({
             type: "musiclab:state",
             trid: (curTrack && curTrack.id) ? curTrack.id : null,
@@ -6813,6 +7030,8 @@ function processParams() {
             beat: beat,
             timeSec: timeSec,
             running: running,
+            muted: isMutedNow(),
+            audible: isAudibleNow(),
             audioState: getAudioState()
         });
     }
@@ -6825,21 +7044,34 @@ function processParams() {
         }, 250);
     }
 
-    function startPreviewPlayback() {
+    function startPreviewPlayback(keepMuted) {
         if (!driver || !isTrackReady) {
             pendingPlay = true;
             return;
         }
         pendingPlay = false;
-        // Try to unlock audio without blocking the visual Autocanonizer if browser holds autoplay
-        try {
-            if (remixer && typeof remixer.ensureContext === "function") {
-                var p = remixer.ensureContext();
-                if (p && typeof p.then === "function") {
-                    p.then(emitState, emitState);
+        var shouldMute = (typeof keepMuted === "boolean") ? keepMuted : !!window.__mlEmbedMuted;
+        window.__mlEmbedMuted = shouldMute;
+        if (driver.player && typeof driver.player.setMuted === "function") {
+            driver.player.setMuted(shouldMute);
+        }
+        if (!shouldMute) {
+            try {
+                if (remixer && typeof remixer.ensureContext === "function") {
+                    var p = remixer.ensureContext();
+                    if (p && typeof p.then === "function") {
+                        p.then(function() {
+                            if (driver && driver.isRunning && driver.isRunning() && typeof driver.resyncAudio === "function") {
+                                if (driver.player && typeof driver.player.hasLiveAudio === "function" && !driver.player.hasLiveAudio()) {
+                                    driver.resyncAudio();
+                                }
+                            }
+                            emitState();
+                        }, emitState);
+                    }
                 }
-            }
-        } catch (e) {}
+            } catch (e) {}
+        }
         if (!driver.isRunning || !driver.isRunning()) {
             try {
                 if (canResumePlayback() && typeof driver.resume === "function") {
@@ -6874,16 +7106,19 @@ function processParams() {
     }
 
     window.__mlNotifyParentReady = function() {
+        ensureEmbedSoundButton();
         postToParent({
             type: "musiclab:ready",
             trid: (curTrack && curTrack.id) ? curTrack.id : null,
             mode: mode,
             title: (typeof getFullTitle === "function" ? getFullTitle() : "") || "",
             totalBeats: masterQs ? masterQs.length : 0,
+            muted: isMutedNow(),
+            audible: isAudibleNow(),
             audioState: getAudioState()
         });
         if (pendingPlay) {
-            startPreviewPlayback();
+            startPreviewPlayback(window.__mlEmbedMuted);
         }
     };
 
@@ -6893,34 +7128,28 @@ function processParams() {
         var data = event.data;
         if (!data || typeof data !== "object") return;
         if (data.type === "musiclab:play") {
-            startPreviewPlayback();
+            startPreviewPlayback(typeof data.muted === "boolean" ? data.muted : window.__mlEmbedMuted);
         } else if (data.type === "musiclab:pause") {
             pausePreviewPlayback();
-        } else if (data.type === "musiclab:unmute") {
-            try {
-                if (remixer && typeof remixer.ensureContext === "function") {
-                    var p = remixer.ensureContext();
-                    if (p && typeof p.then === "function") p.then(emitState, emitState);
-                }
-            } catch (e) {}
-            if (!driver || !driver.isRunning || !driver.isRunning()) {
-                startPreviewPlayback();
+        } else if (data.type === "musiclab:mute") {
+            window.__mlEmbedMuted = true;
+            if (driver && driver.player && typeof driver.player.setMuted === "function") {
+                driver.player.setMuted(true);
             }
+            emitState();
+        } else if (data.type === "musiclab:unmute") {
+            handleUserAudioToggle();
         } else if (data.type === "musiclab:ping") {
             emitState();
         }
     });
 
-    // Clicking inside the embed iframe unlocks Web Audio immediately via real gesture
-    window.addEventListener("pointerdown", function() {
+    // Tapping anywhere on the preview canvas also toggles sound natively on mobile & PC
+    window.addEventListener("click", function(e) {
         if (!window.__mlEmbedMode) return;
-        try {
-            if (remixer && typeof remixer.ensureContext === "function") {
-                var p = remixer.ensureContext();
-                if (p && typeof p.then === "function") p.then(emitState, emitState);
-            }
-        } catch (e) {}
-    }, true);
+        if (soundBtn && (e.target === soundBtn || soundBtn.contains(e.target))) return;
+        handleUserAudioToggle();
+    }, false);
 })();
 
 var tilePrototype = {
@@ -8977,7 +9206,18 @@ function createCanonDriver(player) {
         return { index: targetIdx, reason: chosen.reason };
     }
 
+    var nextBeatTimer = null;
+    var currentPlayingBeat = 0;
+
+    function clearBeatTimer() {
+        if (nextBeatTimer !== null) {
+            clearTimeout(nextBeatTimer);
+            nextBeatTimer = null;
+        }
+    }
+
     function pausePlayback() {
+        clearBeatTimer();
         if (!running) {
             return;
         }
@@ -8990,6 +9230,7 @@ function createCanonDriver(player) {
     }
 
     function stop() {
+        clearBeatTimer();
         running = false;
         player.stop();
         clearOverlayChips();
@@ -9008,6 +9249,7 @@ function createCanonDriver(player) {
     }
 
     function process() {
+        clearBeatTimer();
         if (curQ >= masterQs.length) {
             // Check if loop is enabled - restart from beginning
             console.log('[Canon Driver] End reached. window.harmonizerLoopEnabled =', window.harmonizerLoopEnabled, 'audio.loop =', (player.audio ? player.audio.loop : 'no audio'));
@@ -9024,7 +9266,8 @@ function createCanonDriver(player) {
                     player.playFrom(0);
                 }
                 // Continue processing from the beginning
-                setTimeout(function() {
+                nextBeatTimer = setTimeout(function() {
+                    nextBeatTimer = null;
                     process();
                 }, 50);
                 return;
@@ -9037,6 +9280,7 @@ function createCanonDriver(player) {
             stop();
         } else if (running) {
             var currentIndex = curQ;
+            currentPlayingBeat = currentIndex;
             trackCanonBeat(currentIndex);
             canonBeatsSinceUsageDecay += 1;
             if (canonBeatsSinceUsageDecay >= CANON_EDGE_USAGE_DECAY_INTERVAL) {
@@ -9142,7 +9386,8 @@ function createCanonDriver(player) {
                 clearRecentCanonTargets();
             }
             curQ = choice.index;
-            setTimeout(function() {
+            nextBeatTimer = setTimeout(function() {
+                nextBeatTimer = null;
                 process();
             }, 1000 * delay);
         }
@@ -9222,6 +9467,16 @@ function createCanonDriver(player) {
         stop: stop,
         pause: pausePlayback,
 
+        resyncAudio: function() {
+            if (!running) {
+                return;
+            }
+            clearBeatTimer();
+            player.stop();
+            curQ = Math.max(0, Math.min((masterQs ? masterQs.length - 1 : 0), currentPlayingBeat));
+            process();
+        },
+
         isRunning: function() {
             return running;
         },
@@ -9266,8 +9521,16 @@ function createCanonDriver(player) {
 function createJukeboxDriver(player, options) {
     options = options || {};
     var currentIndex = 0;
+    var currentPlayingBeat = 0;
+    var nextBeatTimer = null;
     var running = false;
     var mtime = $("#mtime");
+    function clearBeatTimer() {
+        if (nextBeatTimer !== null) {
+            clearTimeout(nextBeatTimer);
+            nextBeatTimer = null;
+        }
+    }
     var modeName = options.modeName || "jukebox";
     function resolveJumpLogger() {
         if (typeof window === "undefined") {
@@ -9948,6 +10211,7 @@ function createJukeboxDriver(player, options) {
             return;
         }
         running = false;
+        clearBeatTimer();
         player.stop();
         $("#play").text("Play");
         setPlayingClass(null);
@@ -9957,6 +10221,7 @@ function createJukeboxDriver(player, options) {
 
     function stop() {
         running = false;
+        clearBeatTimer();
         player.stop();
         $("#play").text("Play");
         setURL();
@@ -11395,10 +11660,12 @@ function createJukeboxDriver(player, options) {
     }
 
     function process() {
+        clearBeatTimer();
         if (!running) {
             return;
         }
         var q = masterQs[currentIndex];
+        currentPlayingBeat = currentIndex;
         recordSectionVisit(q.section);
         rememberExplorationBeat(currentIndex);
         incrementBeatCount();
@@ -11425,7 +11692,10 @@ function createJukeboxDriver(player, options) {
             delay = q.duration;
         }
         advanceIndex();
-        setTimeout(function() { process(); }, 1000 * delay);
+        nextBeatTimer = setTimeout(function() {
+            nextBeatTimer = null;
+            process();
+        }, 1000 * delay);
     }
 
     return {
@@ -11466,6 +11736,16 @@ function createJukeboxDriver(player, options) {
 
         stop: stop,
         pause: pausePlayback,
+
+        resyncAudio: function() {
+            if (!running) {
+                return;
+            }
+            clearBeatTimer();
+            player.stop();
+            currentIndex = Math.max(0, Math.min((masterQs ? masterQs.length - 1 : 0), currentPlayingBeat));
+            process();
+        },
 
         isRunning: function() {
             return running;

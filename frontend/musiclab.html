@@ -35,8 +35,13 @@
     <script>
         (function hydrateEmbedModeEarly() {
             try {
-                if (new URLSearchParams(window.location.search).get('embed') === '1') {
+                var p = new URLSearchParams(window.location.search);
+                if (p.get('embed') === '1') {
                     document.documentElement.classList.add('ml-embed');
+                    window.__mlEmbedMode = true;
+                }
+                if (p.get('muted') === '1') {
+                    window.__mlEmbedMuted = true;
                 }
             } catch (e) {}
         })();
@@ -50,13 +55,73 @@
             overflow: hidden !important;
             background: #06070a !important;
         }
-        html.ml-embed body > :not(.page-shell),
+        html.ml-embed body > :not(.page-shell):not(#ml-embed-sound),
         html.ml-embed .page-shell > :not(main.layout),
         html.ml-embed main.layout > :not(#viz-panel),
         html.ml-embed #viz-panel > :not(.viz-body),
         html.ml-embed .viz-body > :not(.viz-stage),
         html.ml-embed .tiles-shell > :not(.viz-orbit-shell) {
             display: none !important;
+        }
+        #ml-embed-sound {
+            display: none;
+        }
+        html.ml-embed #ml-embed-sound {
+            display: inline-flex !important;
+            align-items: center;
+            gap: 6px;
+            position: fixed;
+            left: 10px;
+            bottom: 8px;
+            z-index: 9999;
+            min-height: 34px;
+            padding: 0 11px;
+            background: rgba(6, 7, 10, 0.88);
+            border: 1px solid rgba(226, 232, 240, 0.34);
+            border-radius: 0;
+            color: #f1f5f9;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11px;
+            letter-spacing: 0.03em;
+            cursor: pointer;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+            transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+        }
+        html.ml-embed #ml-embed-sound:hover,
+        html.ml-embed #ml-embed-sound:focus-visible {
+            border-color: #7ec8ff;
+            color: #7ec8ff;
+            outline: none;
+        }
+        html.ml-embed #ml-embed-sound.is-on {
+            border-color: rgba(52, 211, 153, 0.65);
+            color: #34d399;
+        }
+        #ml-handoff-unlock {
+            position: fixed;
+            left: 50%;
+            bottom: 24px;
+            transform: translateX(-50%);
+            z-index: 10000;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            min-height: 44px;
+            padding: 0 18px;
+            background: rgba(8, 12, 20, 0.94);
+            border: 1px solid rgba(126, 200, 255, 0.72);
+            color: #f1f5f9;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 12.5px;
+            letter-spacing: 0.03em;
+            cursor: pointer;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+            touch-action: manipulation;
+        }
+        #ml-handoff-unlock:hover {
+            border-color: #34d399;
+            color: #34d399;
         }
         html.ml-embed .page-shell,
         html.ml-embed main.layout,
@@ -896,7 +961,7 @@ jgs   `-=========-`()
     <script src="./app-config.js?v=2025112424"></script>
     <script src="./js/underscore-min.js?v=2025112424"></script>
     <script src="./js/raphael-min.js?v=2025112424"></script>
-    <script src="./jremix.js?v=2025121326"></script>
+    <script src="./jremix.js?v=2026122903"></script>
     <script src="./js/eternal_jukebox_engine.js?v=2025112424"></script>
     <script>
         (function ensureRLFallbacks() {
@@ -933,7 +998,7 @@ jgs   `-=========-`()
             }
         })();
     </script>
-    <script src="./js/visualizer.js?v=2026122904"></script>
+    <script src="./js/visualizer.js?v=2026122906"></script>
     <script>
     (function() {
         const body = document.body;
