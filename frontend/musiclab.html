@@ -961,7 +961,7 @@ jgs   `-=========-`()
     <script src="./app-config.js?v=2025112424"></script>
     <script src="./js/underscore-min.js?v=2025112424"></script>
     <script src="./js/raphael-min.js?v=2025112424"></script>
-    <script src="./jremix.js?v=2026122903"></script>
+    <script src="./jremix.js?v=2026123001"></script>
     <script src="./js/eternal_jukebox_engine.js?v=2025112424"></script>
     <script>
         (function ensureRLFallbacks() {
@@ -998,7 +998,7 @@ jgs   `-=========-`()
             }
         })();
     </script>
-    <script src="./js/visualizer.js?v=2026122906"></script>
+    <script src="./js/visualizer.js?v=2026123001"></script>
     <script>
     (function() {
         const body = document.body;
@@ -4784,6 +4784,9 @@ jgs   `-=========-`()
         baseToggle.addEventListener('change', function(event) {
             const enabled = !!event.target.checked;
             window.harmonizerBaseAudioOnly = enabled;
+            if (typeof window.refreshActiveCursors === 'function') {
+                window.refreshActiveCursors();
+            }
             console.log('[BaseAudioOnly] Toggle changed to:', enabled);
         });
     })();

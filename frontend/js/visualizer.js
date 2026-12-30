@@ -337,9 +337,12 @@ function applyModeLayout() {
     }
     syncOrbitContainerSize();
     if (orbitMode) {
+        removeLinearCursors();
+        clearOverlayChips();
         renderOrbitBase();
         requestOrbitRedraw();
     } else {
+        removeCircularCursors();
         clearOrbitBase();
     }
     return orbitMode;
@@ -408,6 +411,7 @@ var activeOverlayChips = [];
 var trackDuration;
 var masterCursor = null;
 var otherCursor = null;
+var otherCursors = [];
 var masterCursorCircle = null;
 var otherCursorCircle = null;
 var otherCursorCircles = []; // Array for multiple overlay cursors in circular mode
@@ -2292,10 +2296,24 @@ function rebuildDriverForCurrentMode(shouldResume) {
     window.currentVoiceStates = [];
     window.lastVoiceJump = null;
 
-    // Re-apply canon alignment if voice count changed (for multi-voice canon)
-    if ((mode === "canon" || mode === "eternal") && curTrack && curTrack.analysis && curTrack.analysis.canon_alignment) {
-        console.log('[Rebuild Driver] Re-applying canon alignment with', window.canonVoiceCount || 2, 'voices');
-        applyCanonAlignment(masterQs, curTrack.analysis.canon_alignment);
+    // Re-apply canon alignment / overlays if voice count changed (for multi-voice canon)
+    if ((mode === "canon" || mode === "eternal") && masterQs && masterQs.length) {
+        var alignmentApplied = false;
+        if (curTrack && curTrack.analysis && curTrack.analysis.canon_alignment) {
+            console.log('[Rebuild Driver] Re-applying canon alignment with', window.canonVoiceCount || 2, 'voices');
+            alignmentApplied = applyCanonAlignment(masterQs, curTrack.analysis.canon_alignment);
+        }
+        if (!alignmentApplied) {
+            var fallbackVoices = Math.max(2, Math.min(8, window.canonVoiceCount || 2));
+            synthesizeCanonOverlays(masterQs, fallbackVoices);
+            foldBySection(masterQs);
+        }
+        storeBaseCanonMapping(masterQs);
+        if (mode === "canon" && canonAdvancedEnabled) {
+            regenerateCanonMapping({ reason: "rebuild" });
+        } else if (mode === "eternal" && eternalAdvancedEnabled) {
+            regenerateEternalOverlay({ reason: "rebuild" });
+        }
     }
 
     var initialPlayer = remixer.getPlayer();
@@ -2320,6 +2338,8 @@ function rebuildDriverForCurrentMode(shouldResume) {
     if (resume && driver && typeof driver.start === "function") {
         driver.start();
         markPlaybackStarted();
+    } else if (!resume && masterQs && masterQs.length) {
+        updateCursors(masterQs[0]);
     }
 }
 
@@ -3030,6 +3050,10 @@ function refreshCanonVisualization() {
         return;
     }
     clearOverlayChips();
+    if (typeof window !== "undefined") {
+        window.currentVoiceStates = [];
+        window.currentMainBeatIdx = null;
+    }
     resetTileColors(masterQs);
     _.each(masterQs, function(q) {
         if (q && q.ppath && typeof q.ppath.remove === "function") {
@@ -3041,6 +3065,10 @@ function refreshCanonVisualization() {
     });
     if (mode === "canon") {
         drawConnections(masterQs);
+    }
+    var activeIdx = (driver && typeof driver.curQ === "number" && driver.curQ >= 0 && driver.curQ < masterQs.length) ? driver.curQ : 0;
+    if (masterQs[activeIdx]) {
+        updateCursors(masterQs[activeIdx]);
     }
 }
 
@@ -8016,6 +8044,9 @@ function createTiles(qlist) {
     }
     clearJukeboxBackdrop();
     clearTiles();
+    removeLinearCursors();
+    removeCircularCursors();
+    clearOverlayChips();
     normalizeColor();
     var GH = H - vPad * 2;
     var HB = H - vPad;
@@ -8038,6 +8069,9 @@ function createTiles(qlist) {
 
 function createCircularTiles(qlist) {
     clearTiles();
+    removeLinearCursors();
+    removeCircularCursors();
+    clearOverlayChips();
     normalizeColor();
     clearLoopPaths();
     renderOrbitBase();
@@ -8467,15 +8501,105 @@ function drawSections() {
 }
 
 function updateCursors(q) {
-    if (!q) {
+    if (!q || !paper) {
         return;
     }
     if (isOrbitMode(mode)) {
         updateCircularCursors(q);
         return;
     }
+    if (mode === "autoharmonizer") {
+        removeLinearCursors();
+        removeCircularCursors();
+        return;
+    }
     removeCircularCursors();
-    removeLinearCursors();
+    if (typeof q.start !== "number" || !isFinite(q.start) || !isFinite(trackDuration) || trackDuration <= 0) {
+        return;
+    }
+    var cursorWidth = 8;
+    var cursorHeight = vPad / 2;
+    var TW = (mode === "sculptor") ? (W - hPad * 2) : (W - hPad);
+    var masterY = H - vPad;
+    var otherY = H - vPad / 2 - 1;
+    function clampCursorX(startSec) {
+        var x = hPad + TW * (startSec / trackDuration) - cursorWidth / 2;
+        return Math.max(hPad - cursorWidth / 2, Math.min(W - cursorWidth / 2, x));
+    }
+    var x = clampCursorX(q.start);
+    if (!masterCursor || !masterCursor.node || !masterCursor.node.parentNode) {
+        masterCursor = paper.rect(x, masterY, cursorWidth, cursorHeight);
+        masterCursor.attr("fill", masterColor);
+        masterCursor.attr("stroke", "none");
+    }
+    masterCursor.attr({ x: x, y: masterY, width: cursorWidth, height: cursorHeight, fill: masterColor, stroke: "none", opacity: 1 });
+    if (typeof masterCursor.toFront === "function") {
+        masterCursor.toFront();
+    }
+    var overlays = resolveLinearOverlayBeats(q);
+    for (var i = 0; i < overlays.length; i++) {
+        var ov = overlays[i];
+        if (!ov || typeof ov.start !== "number" || !isFinite(ov.start)) {
+            continue;
+        }
+        var ox = clampCursorX(ov.start);
+        var color = getOverlayColor(i, overlays.length);
+        var rect = otherCursors[i];
+        if (!rect || !rect.node || !rect.node.parentNode) {
+            rect = paper.rect(ox, otherY, cursorWidth, cursorHeight);
+            otherCursors[i] = rect;
+        }
+        rect.attr({ x: ox, y: otherY, width: cursorWidth, height: cursorHeight, fill: color, stroke: "none", opacity: 1 });
+        if (typeof rect.toFront === "function") {
+            rect.toFront();
+        }
+    }
+    while (otherCursors.length > overlays.length) {
+        var excess = otherCursors.pop();
+        if (excess && typeof excess.remove === "function") {
+            excess.remove();
+        }
+    }
+    otherCursor = otherCursors.length ? otherCursors[0] : null;
+}
+
+function resolveLinearOverlayBeats(q) {
+    if (mode !== "canon" || (typeof window !== "undefined" && window.harmonizerBaseAudioOnly)) {
+        return [];
+    }
+    var overlays = [];
+    var voiceStates = (typeof window !== "undefined" && Array.isArray(window.currentVoiceStates)) ? window.currentVoiceStates : [];
+    if (masterQs && masterQs.length > 0) {
+        for (var i = 0; i < voiceStates.length; i++) {
+            var vs = voiceStates[i];
+            if (!vs || typeof vs.beatIdx !== "number" || vs.beatIdx < 0 || vs.beatIdx >= masterQs.length) {
+                continue;
+            }
+            var ov = masterQs[vs.beatIdx];
+            if (ov && typeof ov.start === "number" && isFinite(ov.start)) {
+                overlays.push(ov);
+            }
+        }
+    }
+    if (overlays.length) {
+        return overlays;
+    }
+    var maxOverlays = Math.max(1, (window.canonVoiceCount || 2) - 1);
+    if (q && Array.isArray(q.others) && q.others.length) {
+        for (var j = 0; j < q.others.length && overlays.length < maxOverlays; j++) {
+            var otherBeat = q.others[j];
+            if (otherBeat && typeof otherBeat.start === "number" && isFinite(otherBeat.start)) {
+                overlays.push(otherBeat);
+            }
+        }
+        if (overlays.length) {
+            return overlays;
+        }
+    }
+    if (q && q.other && typeof q.other.start === "number" && isFinite(q.other.start)) {
+        overlays.push(q.other);
+    }
+    return overlays;
 }
 
 function removeLinearCursors() {
@@ -8483,11 +8607,26 @@ function removeLinearCursors() {
         masterCursor.remove();
         masterCursor = null;
     }
-    if (otherCursor) {
-        otherCursor.remove();
-        otherCursor = null;
+    if (otherCursors && otherCursors.length) {
+        for (var i = 0; i < otherCursors.length; i++) {
+            if (otherCursors[i]) {
+                otherCursors[i].remove();
+            }
+        }
     }
+    otherCursors = [];
+    otherCursor = null;
 }
+
+window.refreshActiveCursors = function() {
+    if (!masterQs || !masterQs.length) {
+        return;
+    }
+    var idx = (driver && typeof driver.curQ === "number" && driver.curQ >= 0 && driver.curQ < masterQs.length) ? driver.curQ : 0;
+    if (masterQs[idx]) {
+        updateCursors(masterQs[idx]);
+    }
+};
 
 function removeCircularCursors() {
     if (masterCursorCircle) {
@@ -8517,11 +8656,17 @@ function updateCircularCursors(q) {
     } else {
         masterCursorCircle.attr({ cx: masterPoint.x, cy: masterPoint.y });
     }
+    if (typeof masterCursorCircle.toFront === "function") {
+        masterCursorCircle.toFront();
+    }
 
     // Handle multiple canon overlay voices (for eternal canonizer mode)
     // Use dynamic voice states from jremix if available, otherwise fall back to q.others
     var voiceStates = window.currentVoiceStates || [];
     var overlays = [];
+    if (typeof window !== "undefined" && window.harmonizerBaseAudioOnly) {
+        voiceStates = [];
+    }
 
     if (voiceStates.length > 0 && masterQs && masterQs.length > 0) {
         // Use dynamic voice states from jremix
@@ -8532,14 +8677,14 @@ function updateCircularCursors(q) {
                 overlays.push({ beat: ov, index: i, recentJump: vs.beatsSinceJump < 4 });
             }
         }
-    } else if (q.others && Array.isArray(q.others) && q.others.length > 0) {
+    } else if (!(typeof window !== "undefined" && window.harmonizerBaseAudioOnly) && q.others && Array.isArray(q.others) && q.others.length > 0) {
         // Use pre-computed q.others from canon alignment
         for (var i = 0; i < q.others.length; i++) {
             if (q.others[i]) {
                 overlays.push({ beat: q.others[i], index: i, recentJump: false });
             }
         }
-    } else if (q.other) {
+    } else if (!(typeof window !== "undefined" && window.harmonizerBaseAudioOnly) && q.other) {
         // Legacy single overlay fallback
         overlays.push({ beat: q.other, index: 0, recentJump: false });
     }
@@ -8580,6 +8725,9 @@ function updateCircularCursors(q) {
                 opacity: 1.0
             });
             otherCursorCircles[i] = cursor;
+        }
+        if (otherCursorCircles[i] && typeof otherCursorCircles[i].toFront === "function") {
+            otherCursorCircles[i].toFront();
         }
     }
 
@@ -9223,6 +9371,10 @@ function createCanonDriver(player) {
         }
         running = false;
         player.stop();
+        if (typeof window !== "undefined") {
+            window.currentVoiceStates = [];
+            window.currentMainBeatIdx = null;
+        }
         clearOverlayChips();
         $("#play").text("Play");
         setPlayingClass(null);
@@ -9233,6 +9385,10 @@ function createCanonDriver(player) {
         clearBeatTimer();
         running = false;
         player.stop();
+        if (typeof window !== "undefined") {
+            window.currentVoiceStates = [];
+            window.currentMainBeatIdx = null;
+        }
         clearOverlayChips();
         $("#play").text("Play");
         setURL();
@@ -9294,48 +9450,50 @@ function createCanonDriver(player) {
             }
            var nextQ = masterQs[currentIndex];
            nextQ.tile.highlight();
+           mtime.text(fmtTime(nextQ.start));
+           pulseNotes(nextQ.median_volume || nextQ.volume || baseNoteStrength);
+           // Use all available overlay voices - no artificial breathing/limiting
+           // Per-beat gain from analysis already handles dynamic balance
+           if (nextQ.others && Array.isArray(nextQ.others) && nextQ.others.length) {
+               nextQ._overlayLimit = nextQ.others.length; // Use all voices
+               nextQ._pocketGate = false; // Disable downbeat ducking - sounds worse
+           } else {
+               nextQ._overlayLimit = null;
+               nextQ._pocketGate = null;
+           }
+           notifyStackOnBeat({ mode: "canon", currentIndex: currentIndex, beat: nextQ });
+           var delay = player.playQ(nextQ);
 
            // Highlight all overlay voices using INDEPENDENT voice positions from jremix
            var voiceStates = window.currentVoiceStates || [];
-           if (voiceStates.length > 0) {
-                for (var voiceIdx = 0; voiceIdx < voiceStates.length; voiceIdx++) {
-                    var vs = voiceStates[voiceIdx];
-                    var overlayBeat = masterQs[vs.beatIdx];
-                    if (overlayBeat && overlayBeat.tile) {
-                        var overlayFill = getOverlayColor(voiceIdx, voiceStates.length);
-                        overlayBeat.tile.highlight2(overlayFill);
+           if (!(typeof window !== "undefined" && window.harmonizerBaseAudioOnly)) {
+               if (voiceStates.length > 0) {
+                    for (var voiceIdx = 0; voiceIdx < voiceStates.length; voiceIdx++) {
+                        var vs = voiceStates[voiceIdx];
+                        var overlayBeat = masterQs[vs.beatIdx];
+                        if (overlayBeat && overlayBeat.tile) {
+                            var overlayFill = getOverlayColor(voiceIdx, voiceStates.length);
+                            overlayBeat.tile.highlight2(overlayFill);
+                        }
                     }
-                }
-            } else if (nextQ.others && Array.isArray(nextQ.others)) {
-                // Fallback to pre-computed others if no voice states
-                var targetOverlayCount = nextQ._overlayLimit != null ? nextQ._overlayLimit : nextQ.others.length;
-                for (var voiceIdx = 0; voiceIdx < targetOverlayCount; voiceIdx++) {
-                    var overlayBeat = nextQ.others[voiceIdx];
-                    if (overlayBeat && overlayBeat.tile) {
-                        var overlayFill = getOverlayColor(voiceIdx, nextQ.others.length);
-                        overlayBeat.tile.highlight2(overlayFill);
+                } else if (nextQ.others && Array.isArray(nextQ.others)) {
+                    // Fallback to pre-computed others if no voice states
+                    var targetOverlayCount = nextQ._overlayLimit != null ? nextQ._overlayLimit : nextQ.others.length;
+                    for (var voiceIdx = 0; voiceIdx < targetOverlayCount; voiceIdx++) {
+                        var overlayBeat = nextQ.others[voiceIdx];
+                        if (overlayBeat && overlayBeat.tile) {
+                            var overlayFill = getOverlayColor(voiceIdx, nextQ.others.length);
+                            overlayBeat.tile.highlight2(overlayFill);
+                        }
                     }
+                } else if (nextQ.other && nextQ.other.tile) {
+                    // Legacy 2-voice format
+                    nextQ.other.tile.highlight2();
                 }
-            } else if (nextQ.other && nextQ.other.tile) {
-                // Legacy 2-voice format
-                nextQ.other.tile.highlight2();
-            }
+           }
 
-            updateCursors(nextQ);
-            mtime.text(fmtTime(nextQ.start));
-            pulseNotes(nextQ.median_volume || nextQ.volume || baseNoteStrength);
-            // Use all available overlay voices - no artificial breathing/limiting
-            // Per-beat gain from analysis already handles dynamic balance
-            if (nextQ.others && Array.isArray(nextQ.others) && nextQ.others.length) {
-                nextQ._overlayLimit = nextQ.others.length; // Use all voices
-                nextQ._pocketGate = false; // Disable downbeat ducking - sounds worse
-            } else {
-                nextQ._overlayLimit = null;
-                nextQ._pocketGate = null;
-            }
-            notifyStackOnBeat({ mode: "canon", currentIndex: currentIndex, beat: nextQ });
-            var delay = player.playQ(nextQ);
-            var choice = chooseCanonNextIndex(currentIndex);
+           updateCursors(nextQ);
+           var choice = chooseCanonNextIndex(currentIndex);
             var stackedIndex = applyStackedNextIndex({
                 mode: "canon",
                 currentIndex: currentIndex,
@@ -9497,6 +9655,11 @@ function createCanonDriver(player) {
             curQ = q.which;
             lastLoggedIndex = q.which;
             if (!running) {
+                if (typeof window !== "undefined") {
+                    window.currentVoiceStates = [];
+                    window.currentMainBeatIdx = null;
+                }
+                resetTileColors(masterQs);
                 q.tile.highlight();
                 updateCursors(q);
                 mtime.text(fmtTime(q.start));
