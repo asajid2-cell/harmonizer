@@ -8069,6 +8069,9 @@ function createTiles(qlist) {
 
 function createCircularTiles(qlist) {
     clearTiles();
+    removeLinearCursors();
+    removeCircularCursors();
+    clearOverlayChips();
     normalizeColor();
     clearLoopPaths();
     renderOrbitBase();
@@ -8653,6 +8656,9 @@ function updateCircularCursors(q) {
     } else {
         masterCursorCircle.attr({ cx: masterPoint.x, cy: masterPoint.y });
     }
+    if (typeof masterCursorCircle.toFront === "function") {
+        masterCursorCircle.toFront();
+    }
 
     // Handle multiple canon overlay voices (for eternal canonizer mode)
     // Use dynamic voice states from jremix if available, otherwise fall back to q.others
@@ -8719,6 +8725,9 @@ function updateCircularCursors(q) {
                 opacity: 1.0
             });
             otherCursorCircles[i] = cursor;
+        }
+        if (otherCursorCircles[i] && typeof otherCursorCircles[i].toFront === "function") {
+            otherCursorCircles[i].toFront();
         }
     }
 
