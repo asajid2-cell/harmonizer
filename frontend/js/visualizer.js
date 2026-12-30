@@ -6925,7 +6925,23 @@ function processParams() {
 (function initMusicLabEmbedBridge() {
     var pendingPlay = false;
     var stateTimer = null;
+    var embedBar = null;
+    var embedDot = null;
+    var embedLabel = null;
     var soundBtn = null;
+    var closeBtn = null;
+
+    function fmtEmbedClock(sec) {
+        if (!isFinite(sec) || sec < 0) return "0:00";
+        var s = Math.floor(sec);
+        var m = Math.floor(s / 60);
+        var r = s % 60;
+        return m + ":" + (r < 10 ? "0" : "") + r;
+    }
+
+    function getEmbedTrackLabel() {
+        return window.__mlEmbedCompact ? "Run Away With Me" : "Run Away With Me \u00b7 Canon";
+    }
 
     function allowedOrigin(origin) {
         return (
@@ -6958,17 +6974,46 @@ function processParams() {
         return running && getAudioState() === "running" && !isMutedNow();
     }
 
-    function syncEmbedButton() {
+    function syncEmbedButton(timeSec) {
         if (!soundBtn) return;
         var audible = isAudibleNow();
+        var running = (driver && typeof driver.isRunning === "function") ? !!driver.isRunning() : false;
         soundBtn.classList.toggle("is-on", audible);
-        soundBtn.textContent = audible ? "Audio on \u00b7 Mute" : "Enable audio";
+        soundBtn.textContent = audible ? "Audio on" : "Enable audio";
         soundBtn.setAttribute("aria-pressed", audible ? "true" : "false");
         soundBtn.setAttribute("aria-label", audible ? "Mute preview audio" : "Enable live audio in preview");
+        if (embedDot) embedDot.classList.toggle("is-live", running);
+        if (embedLabel) {
+            var base = getEmbedTrackLabel();
+            if (running) {
+                var sec = typeof timeSec === "number" ? timeSec : 0;
+                embedLabel.textContent = base + " \u00b7 " + fmtEmbedClock(sec);
+            } else if (isTrackReady) {
+                embedLabel.textContent = base + " \u00b7 paused";
+            } else {
+                embedLabel.textContent = base + " \u00b7 loading\u2026";
+            }
+        }
     }
 
     function ensureEmbedSoundButton() {
-        if (!window.__mlEmbedMode || soundBtn) return;
+        if (!window.__mlEmbedMode || embedBar) return;
+        embedBar = document.createElement("div");
+        embedBar.id = "ml-embed-bar";
+
+        var status = document.createElement("span");
+        status.className = "ml-eb-status";
+        embedDot = document.createElement("span");
+        embedDot.className = "ml-eb-dot";
+        embedLabel = document.createElement("span");
+        embedLabel.id = "ml-embed-label";
+        embedLabel.textContent = getEmbedTrackLabel() + " \u00b7 loading\u2026";
+        status.appendChild(embedDot);
+        status.appendChild(embedLabel);
+
+        var actions = document.createElement("span");
+        actions.className = "ml-eb-actions";
+
         soundBtn = document.createElement("button");
         soundBtn.id = "ml-embed-sound";
         soundBtn.type = "button";
@@ -6979,8 +7024,34 @@ function processParams() {
             e.stopPropagation();
             handleUserAudioToggle();
         });
-        document.body.appendChild(soundBtn);
-        syncEmbedButton();
+
+        closeBtn = document.createElement("button");
+        closeBtn.id = "ml-embed-close";
+        closeBtn.type = "button";
+        closeBtn.textContent = "\u2212";
+        closeBtn.title = "Collapse preview";
+        closeBtn.setAttribute("aria-label", "Collapse Harmonizer Labs preview");
+        closeBtn.addEventListener("click", function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            pausePreviewPlayback();
+            postToParent({ type: "musiclab:collapse" });
+        });
+
+        actions.appendChild(soundBtn);
+        actions.appendChild(closeBtn);
+        embedBar.appendChild(status);
+        embedBar.appendChild(actions);
+        document.body.appendChild(embedBar);
+        syncEmbedButton(0);
+    }
+
+    if (window.__mlEmbedMode) {
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", ensureEmbedSoundButton, { once: true });
+        } else {
+            ensureEmbedSoundButton();
+        }
     }
 
     function handleUserAudioToggle() {
@@ -7049,7 +7120,7 @@ function processParams() {
                 timeSec = masterQs[beat].start;
             }
         } catch (e) {}
-        syncEmbedButton();
+        syncEmbedButton(timeSec);
         postToParent({
             type: "musiclab:state",
             trid: (curTrack && curTrack.id) ? curTrack.id : null,

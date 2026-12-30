@@ -43,6 +43,12 @@
                 if (p.get('muted') === '1') {
                     window.__mlEmbedMuted = true;
                 }
+                if (p.get('close') === '1') {
+                    document.documentElement.classList.add('ml-embed-close');
+                }
+                if (p.get('compact') === '1') {
+                    window.__mlEmbedCompact = true;
+                }
             } catch (e) {}
         })();
     </script>
@@ -55,7 +61,11 @@
             overflow: hidden !important;
             background: #06070a !important;
         }
-        html.ml-embed body > :not(.page-shell):not(#ml-embed-sound),
+        html.ml-embed body {
+            display: flex !important;
+            flex-direction: column !important;
+        }
+        html.ml-embed body > :not(.page-shell):not(#ml-embed-bar),
         html.ml-embed .page-shell > :not(main.layout),
         html.ml-embed main.layout > :not(#viz-panel),
         html.ml-embed #viz-panel > :not(.viz-body),
@@ -63,26 +73,66 @@
         html.ml-embed .tiles-shell > :not(.viz-orbit-shell) {
             display: none !important;
         }
-        #ml-embed-sound {
+        #ml-embed-bar {
             display: none;
+        }
+        html.ml-embed #ml-embed-bar {
+            display: flex !important;
+            flex: 0 0 42px;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0 8px 0 10px;
+            background: #06070a;
+            border-top: 1px solid rgba(226, 232, 240, 0.14);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11.5px;
+            line-height: 1.35;
+            color: #cbd5e1;
+            z-index: 9999;
+        }
+        html.ml-embed .ml-eb-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        html.ml-embed .ml-eb-dot {
+            flex: 0 0 auto;
+            width: 7px;
+            height: 7px;
+            background: #f59e0b;
+            transition: background 0.2s ease;
+        }
+        html.ml-embed .ml-eb-dot.is-live {
+            background: #34d399;
+            box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+        }
+        html.ml-embed .ml-eb-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex: 0 0 auto;
         }
         html.ml-embed #ml-embed-sound {
             display: inline-flex !important;
             align-items: center;
-            gap: 6px;
-            position: fixed;
-            left: 10px;
-            bottom: 8px;
-            z-index: 9999;
-            min-height: 34px;
-            padding: 0 11px;
-            background: rgba(6, 7, 10, 0.88);
-            border: 1px solid rgba(226, 232, 240, 0.34);
+            justify-content: center;
+            min-height: 28px;
+            padding: 0 9px;
+            background: transparent;
+            border: 1px solid rgba(226, 232, 240, 0.26);
             border-radius: 0;
-            color: #f1f5f9;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            color: #e2e8f0;
+            font: inherit;
             font-size: 11px;
             letter-spacing: 0.03em;
+            white-space: nowrap;
             cursor: pointer;
             touch-action: manipulation;
             -webkit-tap-highlight-color: transparent;
@@ -95,8 +145,37 @@
             outline: none;
         }
         html.ml-embed #ml-embed-sound.is-on {
-            border-color: rgba(52, 211, 153, 0.65);
+            border-color: rgba(52, 211, 153, 0.62);
             color: #34d399;
+        }
+        html.ml-embed #ml-embed-close {
+            display: none;
+            appearance: none;
+            background: transparent;
+            border: 1px solid rgba(226, 232, 240, 0.18);
+            border-radius: 0;
+            color: #94a3b8;
+            font: inherit;
+            font-size: 13px;
+            line-height: 1;
+            padding: 0 7px;
+            min-height: 28px;
+            min-width: 28px;
+            cursor: pointer;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+            transition: border-color 0.18s ease, color 0.18s ease;
+        }
+        html.ml-embed.ml-embed-close #ml-embed-close {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        html.ml-embed #ml-embed-close:hover,
+        html.ml-embed #ml-embed-close:focus-visible {
+            border-color: #7ec8ff;
+            color: #7ec8ff;
+            outline: none;
         }
         #ml-handoff-unlock {
             position: fixed;
@@ -146,6 +225,10 @@
             background: transparent !important;
             box-shadow: none !important;
             overflow: hidden !important;
+        }
+        html.ml-embed .page-shell {
+            flex: 1 1 auto !important;
+            height: auto !important;
         }
         html.ml-embed #tiles {
             padding: 6px 10px 4px !important;
@@ -961,7 +1044,7 @@ jgs   `-=========-`()
     <script src="./app-config.js?v=2025112424"></script>
     <script src="./js/underscore-min.js?v=2025112424"></script>
     <script src="./js/raphael-min.js?v=2025112424"></script>
-    <script src="./jremix.js?v=2026123001"></script>
+    <script src="./jremix.js?v=2026123002"></script>
     <script src="./js/eternal_jukebox_engine.js?v=2025112424"></script>
     <script>
         (function ensureRLFallbacks() {
@@ -998,7 +1081,7 @@ jgs   `-=========-`()
             }
         })();
     </script>
-    <script src="./js/visualizer.js?v=2026123001"></script>
+    <script src="./js/visualizer.js?v=2026123002"></script>
     <script>
     (function() {
         const body = document.body;
