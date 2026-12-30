@@ -2055,56 +2055,6 @@ function clearOverlayChips() {
     activeOverlayChips = [];
 }
 
-function renderOverlayChips(q) {
-    clearOverlayChips();
-    if (!paper || !q) {
-        return;
-    }
-
-    // Skip linear overlay chips for circular modes - they use updateCircularCursors instead
-    if (isOrbitMode(mode)) {
-        return;
-    }
-
-    var TW = W - hPad;
-    var baseY = H - 8;
-    var size = 8;
-
-    // Use dynamic voice states from jremix if available
-    var voiceStates = window.currentVoiceStates || [];
-    if (voiceStates.length > 0 && masterQs && masterQs.length > 0) {
-        for (var i = 0; i < voiceStates.length; i++) {
-            var vs = voiceStates[i];
-            var ov = masterQs[vs.beatIdx];
-            if (!ov) continue;
-            var x = hPad + TW * (ov.start / trackDuration);
-            var c = getOverlayColor(i, voiceStates.length);
-
-            // Draw chip - larger if voice just jumped
-            var chipSize = (vs.beatsSinceJump < 4) ? size * 1.5 : size;
-            var chip = paper.rect(x - chipSize / 2, baseY - chipSize / 2, chipSize, chipSize, 2);
-            chip.attr({ fill: c, stroke: c, "stroke-width": 2, opacity: 0.95 });
-            activeOverlayChips.push(chip);
-        }
-        return;
-    }
-
-    // Fallback to pre-computed q.others
-    if (!q.others || !Array.isArray(q.others) || !q.others.length) {
-        return;
-    }
-    var total = q.others.length;
-    for (var i = 0; i < total; i++) {
-        var ov = q.others[i];
-        if (!ov) continue;
-        var x = hPad + TW * (ov.start / trackDuration);
-        var c = getOverlayColor(i, total);
-        var chip = paper.rect(x - size / 2, baseY - size / 2, size, size, 2);
-        chip.attr({ fill: c, stroke: c, "stroke-width": 2, opacity: 0.95 });
-        activeOverlayChips.push(chip);
-    }
-}
-
 function coerceNumber(value) {
     var num = (typeof value === "number") ? value : parseFloat(value);
     return isFinite(num) ? num : null;
@@ -8296,23 +8246,7 @@ function updateCursors(q) {
         return;
     }
     removeCircularCursors();
-    var cursorWidth = 8;
-    if (masterCursor == null) {
-        masterCursor = paper.rect(0, H - vPad, cursorWidth, vPad / 2);
-        masterCursor.attr("fill", masterColor);
-
-        otherCursor = paper.rect(0, H - vPad / 2 - 1, cursorWidth, vPad / 2);
-        otherCursor.attr("fill", otherColor);
-    }
-    var TW = W - hPad;
-    var x = hPad + TW * q.start / trackDuration - cursorWidth / 2;
-    masterCursor.attr( {x:x} );
-    if (q.other && typeof q.other.start === "number") {
-        var ox = hPad + TW * q.other.start / trackDuration - cursorWidth / 2;
-        otherCursor.attr({ x: ox, y: H - vPad / 2 - 1 });
-    } else {
-        otherCursor.attr({ x: x, y: H - vPad / 2 - 1 });
-    }
+    removeLinearCursors();
 }
 
 function removeLinearCursors() {
@@ -9157,7 +9091,6 @@ function createCanonDriver(player) {
             }
             notifyStackOnBeat({ mode: "canon", currentIndex: currentIndex, beat: nextQ });
             var delay = player.playQ(nextQ);
-            renderOverlayChips(nextQ);
             var choice = chooseCanonNextIndex(currentIndex);
             var stackedIndex = applyStackedNextIndex({
                 mode: "canon",
